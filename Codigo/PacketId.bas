@@ -248,6 +248,7 @@ Public Enum ServerPacketID
     eGuardianChallenge  ' E4b antitrampas: desafio del guardian (String8 N hex, Int16 intervalo_seg)
     eNpcRadarJefe       ' Plan radar-v2 E4: jefes, count + (x, y, icono) x n
     eMinimapPingShow    ' Plan radar-v2 E6: marca de party, Byte x, Byte y, String8 nombre
+    eAutoCombatState
     eMaxPacket
     [PacketCount]
 End Enum
@@ -577,6 +578,7 @@ Public Enum ClientPacketID
     eNpcRadarToggle
     eGuardianHeartbeat  ' E4b antitrampas: linea firmada del guardian (String8)
     eMinimapPing        ' Plan radar-v2 E6: marcar un punto, Byte x, Byte y
+    eToggleAutoCombat
     eMaxPacket
     [PacketCount]
 End Enum
