@@ -634,7 +634,8 @@ Private Function PuedeLanzar(ByVal UserIndex As Integer, ByVal HechizoIndex As I
             Dim elapsedMs As Double
             elapsedMs = TicksElapsed(.Counters.UserHechizosInterval(Slot), nowRaw)
             If elapsedMs < Cooldown Then
-                SegundosFaltantes = Int((Cooldown - elapsedMs) / 1000)
+                ' Ceiling en vez de floor: nunca debe mostrar "0 segundos" mientras sigue bloqueado.
+                SegundosFaltantes = -Int(-(Cooldown - elapsedMs) / 1000)
                 Call WriteLocaleMsg(UserIndex, MSG_DEBES_ESPERAR_SEGUNDOS_VOLVER_TIRAR_HECHIZO, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_New_Naranja, SegundosFaltantes) 'Msg1635=Debes esperar ¬1 segundos para volver a tirar este hechizo.
                 Exit Function
             End If
