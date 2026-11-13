@@ -459,6 +459,7 @@ Public Sub LoadQuests()
                 .RequiredProfession = 0
             End If
             .TalkTo = val(reader.GetValue("QUEST" & i, "TalkTo"))
+            .PosMap = val(reader.GetValue("QUEST" & i, "PosMap"))
             If .RequiredOBJs > 0 Then
                 ReDim .RequiredOBJ(1 To .RequiredOBJs)
                 For j = 1 To .RequiredOBJs

@@ -3003,6 +3003,9 @@ Public Sub WriteQuestDetails(ByVal UserIndex As Integer, ByVal QuestIndex As Int
     Next i
     ' Plan 04.001: requisito de profesion (0 = sin requisito) al final del paquete.
     Call Writer.WriteInt8(QuestList(QuestIndex).RequiredProfession)
+    'Enviamos el NPC y el mapa de entrega (oficial a440b785, despues del requisito de profesion propio)
+    Call Writer.WriteInt16(QuestList(QuestIndex).TalkTo)
+    Call Writer.WriteInt16(QuestList(QuestIndex).PosMap)
     Call modSendData.SendData(ToIndex, UserIndex)
     Exit Sub
 WriteQuestDetails_Err:
