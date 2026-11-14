@@ -7918,6 +7918,7 @@ Private Sub HandleConsulta(ByVal UserIndex As Integer)
     'Habilita/Deshabilita el modo consulta.
     'Agrego validaciones.
     'No se hace visible en los clientes si estaba navegando (porque ya lo estaba).
+    On Error GoTo ErrHandler
     Dim UserConsulta As t_UserReference
     With UserList(UserIndex)
         Dim Nick As String
@@ -7933,7 +7934,9 @@ Private Sub HandleConsulta(ByVal UserIndex As Integer)
                 Exit Sub
             End If
             'Si el gm es Consejero y el usuario esta en zona insegura, no puede ir
-            If (.flags.Privilegios And e_PlayerType.Consejero) <> 0 And MapInfo(UserList(UserConsulta.ArrayIndex).pos.Map).Seguro = 0 Then
+            If (.flags.Privilegios And e_PlayerType.Consejero) <> 0 And _
+                (.flags.Privilegios And (e_PlayerType.SemiDios Or e_PlayerType.Dios Or e_PlayerType.Admin)) = 0 And _
+                MapInfo(UserList(UserConsulta.ArrayIndex).pos.map).Seguro = 0 Then
                 'Msg2165=El usuario ¬1 se encuentra en zona insegura, no puedes acercarte a él.
                 Call WriteLocaleMsg(UserIndex, MSG_NO_USUARIO_ENCUENTRA_ZONA_INSEGURA_PUEDES_ACERCARTE, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja, Nick)
                 Exit Sub
