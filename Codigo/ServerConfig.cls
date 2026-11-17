@@ -110,7 +110,7 @@ Public Function LoadSettings(ByVal Filename As String) As Long
     mSettings.Add "CostoPerdonPorCiudadano", CLng(val(reader.GetValue("CONFIGURACIONES", "CostoPerdonPorCiudadano")))
     mSettings.Add "LogLevel", CStr(reader.GetValue("CONFIGURACIONES", "LogLevel", "INFO"))
     mSettings.Add "ChatGlobal", CInt(val(reader.GetValue("CONFIGURACIONES", "ChatGlobal", "1")))
-    mSettings.Add "ChatGlobalCosto", CLng(val(reader.GetValue("CONFIGURACIONES", "ChatGlobalCosto", "2500")))
+    mSettings.Add "ChatGlobalCosto", CLng(val(reader.GetValue("CONFIGURACIONES", "ChatGlobalCosto", "500")))
     ' Plan 2026-11-08-revision-profesiones-y-navegacion: one level gap (5) for everyone; PartyELVwLeadership and
     ' LeadershipExpPartyBonus were removed with the Leadership party rules.
     mSettings.Add "PartyELV", CInt(val(reader.GetValue("CONFIGURACIONES", "PartyELV", "5")))
