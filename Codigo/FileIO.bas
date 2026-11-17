@@ -2456,7 +2456,6 @@ End Sub
 Sub LoadFeatureToggles()
     On Error GoTo LoadFeatureToggles_Err
     Dim Lector   As clsIniManager
-    Dim Temporal As Long
     Set FeatureToggles = New Dictionary
     Call WorkFatigue_ResetToggleCache
     Call ElementalToggleCache_Reset
@@ -3319,7 +3318,7 @@ Public Sub CargarDonadores()
     End If
 End Sub
 
-Public Function IsFeatureEnabled(ByVal featureName As String)
+Public Function IsFeatureEnabled(ByVal featureName As String) As Boolean
     ' Step 6 (plan 20.002): veneno unificado bajo el toggle maestro elemental.
     ' "new_poison_system" quedo aliased a "elemental_system" (un solo interruptor;
     ' elemental_system=0 => veneno ancestral/legacy). Reversible: borrar la linea alias.
