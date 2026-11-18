@@ -2216,39 +2216,10 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                             Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessagePlayWave(SND_BEBER, .pos.x, .pos.y))
                         End If
                     Case e_PotionType.ModifiesHeadRandom    ' Pocion cambio cara
-                        Select Case .genero
-                            Case e_Genero.Hombre
-                                Select Case .raza
-                                    Case e_Raza.Humano
-                                        CabezaFinal = RandomNumber(1, 40)
-                                    Case e_Raza.Elfo
-                                        CabezaFinal = RandomNumber(101, 132)
-                                    Case e_Raza.Drow
-                                        CabezaFinal = RandomNumber(201, 229)
-                                    Case e_Raza.Enano
-                                        CabezaFinal = RandomNumber(301, 329)
-                                    Case e_Raza.Gnomo
-                                        CabezaFinal = RandomNumber(401, 429)
-                                    Case e_Raza.Orco
-                                        CabezaFinal = RandomNumber(501, 529)
-                                End Select
-                            Case e_Genero.Mujer
-                                Select Case .raza
-                                    Case e_Raza.Humano
-                                        CabezaFinal = RandomNumber(50, 80)
-                                    Case e_Raza.Elfo
-                                        CabezaFinal = RandomNumber(150, 179)
-                                    Case e_Raza.Drow
-                                        CabezaFinal = RandomNumber(250, 279)
-                                    Case e_Raza.Gnomo
-                                        CabezaFinal = RandomNumber(350, 379)
-                                    Case e_Raza.Enano
-                                        CabezaFinal = RandomNumber(450, 479)
-                                    Case e_Raza.Orco
-                                        CabezaFinal = RandomNumber(550, 579)
-                                End Select
-                        End Select
+                        CabezaFinal = GetRandomHead(.raza, .genero)
+                        CabezaActual = .OrigChar.head
                         .Char.head = CabezaFinal
+                        .Char.originalhead = CabezaFinal
                         .OrigChar.head = CabezaFinal
                         .OrigChar.originalhead = CabezaFinal    'cabeza final
                         Call ChangeUserChar(UserIndex, .Char.body, CabezaFinal, .Char.Heading, .Char.WeaponAnim, .Char.ShieldAnim, .Char.CascoAnim, .Char.CartAnim, .Char.BackpackAnim)
@@ -2269,40 +2240,11 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                             Case e_Genero.Mujer
                                 .genero = e_Genero.Hombre
                         End Select
-                        Select Case .genero
-                            Case e_Genero.Hombre
-                                Select Case .raza
-                                    Case e_Raza.Humano
-                                        CabezaFinal = RandomNumber(1, 40)
-                                    Case e_Raza.Elfo
-                                        CabezaFinal = RandomNumber(101, 132)
-                                    Case e_Raza.Drow
-                                        CabezaFinal = RandomNumber(201, 229)
-                                    Case e_Raza.Enano
-                                        CabezaFinal = RandomNumber(301, 329)
-                                    Case e_Raza.Gnomo
-                                        CabezaFinal = RandomNumber(401, 429)
-                                    Case e_Raza.Orco
-                                        CabezaFinal = RandomNumber(501, 529)
-                                End Select
-                            Case e_Genero.Mujer
-                                Select Case .raza
-                                    Case e_Raza.Humano
-                                        CabezaFinal = RandomNumber(50, 80)
-                                    Case e_Raza.Elfo
-                                        CabezaFinal = RandomNumber(150, 179)
-                                    Case e_Raza.Drow
-                                        CabezaFinal = RandomNumber(250, 279)
-                                    Case e_Raza.Gnomo
-                                        CabezaFinal = RandomNumber(350, 379)
-                                    Case e_Raza.Enano
-                                        CabezaFinal = RandomNumber(450, 479)
-                                    Case e_Raza.Orco
-                                        CabezaFinal = RandomNumber(550, 579)
-                                End Select
-                        End Select
+                        CabezaFinal = GetRandomHead(.raza, .genero)
                         .Char.head = CabezaFinal
+                        .Char.originalhead = CabezaFinal
                         .OrigChar.head = CabezaFinal
+                        .OrigChar.originalhead = CabezaFinal
                         Call ChangeUserChar(UserIndex, .Char.body, CabezaFinal, .Char.Heading, .Char.WeaponAnim, .Char.ShieldAnim, .Char.CascoAnim, .Char.CartAnim, .Char.BackpackAnim)
                         'Quitamos del inv el item
                         .Counters.timeFx = 3
@@ -2706,7 +2648,9 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                         End Select
                         CabezaActual = .OrigChar.head
                         .Char.head = CabezaFinal
+                        .Char.originalhead = CabezaFinal
                         .OrigChar.head = CabezaFinal
+                        .OrigChar.originalhead = CabezaFinal
                         Call ChangeUserChar(UserIndex, .Char.body, CabezaFinal, .Char.Heading, .Char.WeaponAnim, .Char.ShieldAnim, .Char.CascoAnim, .Char.CartAnim, .Char.BackpackAnim)
                         'Quitamos del inv el item
                         If CabezaActual <> CabezaFinal Then
