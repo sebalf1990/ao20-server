@@ -1644,3 +1644,4 @@ Public Const MSG_AUTOCOMBAT_CANT_MEDITATE As Integer = 2306
 ' Inframundo
 Public Const MSG_UNDERWORLD_CLOSING_SOON As Integer = 2235
 Public Const MSG_UNDERWORLD_CLOSED As Integer = 2309
+Public Const MSG_UNDERWORLD_OPENING_SOON As Integer = 2310
