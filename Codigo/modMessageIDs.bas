@@ -1649,3 +1649,9 @@ Public Const MSG_UNDERWORLD_OPENING_SOON As Integer = 2310
 ' Chat global: palabras prohibidas (merge oficial E5-4, 6e4c3a5a)
 Public Const MSG_GLOBAL_MENSAJE_PALABRAS_PROHIBIDAS As Integer = 2308
 Public Const MSG_PET_DAMAGED_BY As Integer = 2307
+' Torneo clasico (merge oficial E5-7, c00c5919): 229/398/1015 ya tienen texto; 2311/2312 nuevos
+Public Const MSG_TOURNAMENT_CANCELLED_BY_ADMIN          As Integer = 229
+Public Const MSG_CLASS_CANNOT_PARTICIPATE               As Integer = 398
+Public Const MSG_EVENT_ALREADY_ACTIVE_CANCEL_FIRST      As Integer = 1015
+Public Const MSG_TOURNAMENT_PARTICIPANT_LEFT_SLOT_FREE  As Integer = 2311
+Public Const MSG_TOURNAMENT_PLAYER_JOINED               As Integer = 2312

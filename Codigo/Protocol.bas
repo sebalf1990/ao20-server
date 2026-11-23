@@ -6488,6 +6488,11 @@ Public Sub HandleParticipar(ByVal UserIndex As Integer)
     Password = reader.ReadString8
     With UserList(UserIndex)
         If RoomId = -1 Then
+            ' Merge oficial E5-7 (c00c5919): sin sala, /PARTICIPAR va al torneo clasico si hay uno activo.
+            If Torneo.HayTorneoaActivo Then
+                Call ParticiparTorneo(UserIndex)
+                Exit Sub
+            End If
             ' Plan 27.001 (05.002 wave 4): the CTF registers through its lobby like every other mode
             ' (it used to have its own branch with its own participant collection).
             RoomId = GlobalLobbyIndex
@@ -7163,11 +7168,17 @@ ErrHandler:
 End Sub
 
 Private Sub HandleComenzarTorneo(ByVal UserIndex As Integer)
-    ' TORNEO LEGACY ENTERRADO (2026-08-05). Ver ModTorneos.bas.
     On Error GoTo ErrHandler
-    With UserList(UserIndex)
-        Call WriteConsoleMsg(UserIndex, "El sistema de torneos legacy fue retirado. Usa el sistema de eventos/lobby.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-    End With
+    If Not EsGM(UserIndex) Then Exit Sub
+    If (Not Torneo.HayTorneoaActivo) Or Torneo.participantes = 0 Then
+        Call WriteLocaleMsg(UserIndex, MSG_NO_HAY_NINGUN_EVENTO_ACTIVO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+        Exit Sub
+    End If
+    If Torneo.IsStarted Then
+        Call WriteLocaleMsg(UserIndex, MSG_HA_CERRADO_INSCRIPCION_EVENTO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+        Exit Sub
+    End If
+    Call ComenzarTorneoOk
     Exit Sub
 ErrHandler:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleComenzarTorneo", Erl)
