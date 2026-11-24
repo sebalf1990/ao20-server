@@ -161,8 +161,11 @@ Public Sub Comercio(ByVal Modo As eModoComercio, ByVal UserIndex As Integer, ByV
             MSG_NO_POISONED_ARROWS_EQUIPPED)
         Call UpdateUserInv(False, UserIndex, Slot)
         precio = Fix(SalePrice(Objeto.ObjIndex, UserIndex) * Cantidad)
-        UserList(UserIndex).Stats.GLD = UserList(UserIndex).Stats.GLD + precio
-        If UserList(UserIndex).Stats.GLD > MAXORO Then UserList(UserIndex).Stats.GLD = MAXORO
+        ' El tope solo limita lo que se suma: nunca baja el oro que el personaje ya tenía
+        If UserList(UserIndex).Stats.GLD < MAXORO Then
+            UserList(UserIndex).Stats.GLD = UserList(UserIndex).Stats.GLD + precio
+            If UserList(UserIndex).Stats.GLD > MAXORO Then UserList(UserIndex).Stats.GLD = MAXORO
+        End If
         Call WriteUpdateGold(UserIndex)
         ' Grupo 7 (plan 10.001, punto 7b): sell, solo catalogo (igual criterio que buy/craft).
         If modElementalBalanceLog.ElementalPlayerTelemetryEnabled() And modElementalBalanceLog.ElementalBalanceInCatalog(Objeto.ObjIndex) Then

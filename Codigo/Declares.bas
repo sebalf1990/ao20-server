@@ -2413,6 +2413,7 @@ End Type
 Public Type t_Retos
     TamañoMaximoEquipo As Byte
     ApuestaMinima As Long
+    ApuestaMaxima As Long
     ImpuestoApuesta As Single
     DuracionMaxima As Long
     TiempoConteo As Byte
