@@ -1655,3 +1655,8 @@ Public Const MSG_CLASS_CANNOT_PARTICIPATE               As Integer = 398
 Public Const MSG_EVENT_ALREADY_ACTIVE_CANCEL_FIRST      As Integer = 1015
 Public Const MSG_TOURNAMENT_PARTICIPANT_LEFT_SLOT_FREE  As Integer = 2311
 Public Const MSG_TOURNAMENT_PLAYER_JOINED               As Integer = 2312
+' Supervivencia (merge oficial E5-8, 51193eba/aeb19ab6/921d8121)
+Public Const MSG_CAMPFIRE_WENT_OUT          As Integer = 2313
+Public Const MSG_CAMPFIRE_BURNING           As Integer = 2314
+Public Const MSG_CAMPFIRE_LIMIT_REACHED     As Integer = 2315
+Public Const MSG_CAMPFIRE_WARMTH_PROTECTS   As Integer = 2316

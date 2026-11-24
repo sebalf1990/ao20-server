@@ -228,6 +228,7 @@ Class=PoisonHemoEffect; Codigo\PoisonHemoEffect.cls
 Class=PoisonNeuroEffect; Codigo\PoisonNeuroEffect.cls
 Module=ModCastle; Codigo\ModCastle.bas
 Module=modAutoCombat; Codigo\modAutoCombat.bas
+Module=modCampFires; Codigo\modCampFires.bas
 IconForm="frmMain"
 Startup="Sub Main"
 HelpFile=""
