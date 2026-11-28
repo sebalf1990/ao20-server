@@ -1175,6 +1175,7 @@ Private Sub LoadNpcInfoIntoCache(ByVal NpcNumber As Integer)
         ' --- Sistema de danos elementales (TOGGLE32 elemental_system) ---
         Call modElementalCombat.ParseElementalSourceFromIni(LeerNPCs, SectionName, .Elemental)
         Call modElementalCombat.ParseElementalResistFromIni(LeerNPCs, SectionName, .ElementalResist)
+        .AtaqueCola = Val(LeerNPCs.GetValue(SectionName, "AtaqueCola"))
         .Domable = Val(LeerNPCs.GetValue(SectionName, "Domable"))
         .AttackableByEveryone = Val(LeerNPCs.GetValue(SectionName, "AttackableByEveryone", 0))
         .MapEntryPrice = Val(LeerNPCs.GetValue(SectionName, "MapEntryPrice", 0))
@@ -1567,6 +1568,7 @@ Private Sub InitializeNpcFromInfo(ByVal NpcIndex As Integer, _
         .GiveEXPClan = Info.GiveEXPClan
         .flags.ExpCount = .GiveEXP
         .Veneno = Info.Veneno
+        .AtaqueCola = Info.AtaqueCola
         .flags.Domable = Info.Domable
         .flags.AttackableByEveryone = Info.AttackableByEveryone
         .flags.MapEntryPrice = Info.MapEntryPrice
