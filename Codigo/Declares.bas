@@ -2533,6 +2533,7 @@ Public Type t_ObjData
     LingoteInex As Integer
     Proyectil As Integer
     Municion As Integer
+    InfiniteAmmo As Boolean
     Crucial As Byte
     ' Sistema de armas Dos Manos - SimP - 03/02/2021
     DosManos As Byte

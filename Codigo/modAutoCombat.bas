@@ -298,7 +298,7 @@ Private Function TryAutoRangedAttack(ByVal UserIndex As Integer, ByVal npcIndex 
                         Call OnPoisonedAmmoSwing(UserIndex, .Object(munitionSlot).ObjIndex)
                         Call OnEnchantedAmmoSwing(UserIndex, .Object(munitionSlot).ObjIndex)
                     End If
-                    If consumeAmmo And Not IsConsumableFreeZone(UserIndex) Then
+                    If consumeAmmo And Not IsConsumableFreeZone(UserIndex) And Not IsInfiniteAmmo(.Object(munitionSlot).ObjIndex) Then
                         Call QuitarUserInvItem(UserIndex, munitionSlot, 1, True, "stack_agotado", MSG_POISON_ARROW_STACK_SPENT)
                     End If
                     If .Object(munitionSlot).Amount > 0 Then

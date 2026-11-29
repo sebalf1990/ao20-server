@@ -3350,7 +3350,7 @@ Private Sub HandleWorkLeftClick(ByVal UserIndex As Integer)
                                 Call OnPoisonedAmmoSwing(UserIndex, .Object(DummyInt).ObjIndex)
                                 Call OnEnchantedAmmoSwing(UserIndex, .Object(DummyInt).ObjIndex)
                             End If
-                            If consumirMunicion And Not IsConsumableFreeZone(UserIndex) Then
+                            If consumirMunicion And Not IsConsumableFreeZone(UserIndex) And Not IsInfiniteAmmo(.Object(DummyInt).ObjIndex) Then
                                 Call QuitarUserInvItem(UserIndex, DummyInt, 1, True, "stack_agotado", _
                                     MSG_POISON_ARROW_STACK_SPENT)
                             End If
