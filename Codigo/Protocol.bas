@@ -3269,6 +3269,12 @@ Private Sub HandleWorkLeftClick(ByVal UserIndex As Integer)
                         Call WriteWorkRequestTarget(UserIndex, 0)
                         Exit Sub
                     End If
+                    'Ammo restricted to NPCs
+                    If IsNpcOnlyAmmoEquipped(UserIndex) Then
+                        Call WriteLocaleMsg(UserIndex, MSG_FLECHA_SOLO_NPCS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+                        Call WriteWorkRequestTarget(UserIndex, 0)
+                        Exit Sub
+                    End If
                     'Attack!
                     If Not PuedeAtacar(UserIndex, tU) Then Exit Sub 'TODO: Por ahora pongo esto para solucionar lo anterior.
                     Dim backup    As Byte

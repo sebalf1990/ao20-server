@@ -1524,7 +1524,7 @@ Sub LoadOBJData()
                     .Snd1 = val(Leer.GetValue(ObjKey, "SND1"))
                     .Snd2 = val(Leer.GetValue(ObjKey, "SND2"))
                     .InfiniteAmmo = (val(Leer.GetValue(ObjKey, "Infinita")) <> 0)
-                    'Pasajes Ladder 05-05-08
+                    .OnlyNpcs = (val(Leer.GetValue(ObjKey, "SoloNPC")) <> 0)
                 Case e_OBJType.otPassageTicket
                     .DesdeMap = val(Leer.GetValue(ObjKey, "DesdeMap"))
                     .HastaMap = val(Leer.GetValue(ObjKey, "Map"))

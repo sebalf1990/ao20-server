@@ -3038,6 +3038,22 @@ Public Function GetProjectileView(ByRef User As t_User) As Integer
     End With
 End Function
 
+Public Function IsNpcOnlyAmmoEquipped(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo IsNpcOnlyAmmoEquipped_Err
+
+    With UserList(UserIndex).invent
+        If .EquippedWeaponObjIndex < 1 Then Exit Function
+        If .EquippedMunitionObjIndex < 1 Then Exit Function
+        If ObjData(.EquippedWeaponObjIndex).Municion = 0 Then Exit Function
+
+        IsNpcOnlyAmmoEquipped = ObjData(.EquippedMunitionObjIndex).OnlyNpcs
+    End With
+    Exit Function
+
+IsNpcOnlyAmmoEquipped_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.IsNpcOnlyAmmoEquipped", Erl)
+End Function
+
 Public Sub ConsumeAmunition(ByVal UserIndex As Integer)
     With UserList(UserIndex).invent
         Dim AmunitionSlot As Integer
