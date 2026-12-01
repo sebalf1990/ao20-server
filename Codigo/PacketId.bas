@@ -555,7 +555,7 @@ Public Enum ClientPacketID
     eRequestDebug '/RequestDebug consulta info debug al server, para gms
     eLobbyCommand
     eFeatureToggle
-    eActionOnGroupFrame
+    eActionOnGroupFrame 'Sin uso: se quito lanzar magias sobre la burbuja de grupo. Se mantiene para no desplazar los IDs
     eSetHotkeySlot
     eUseHKeySlot
     eAntiCheatMessage
