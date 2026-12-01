@@ -2843,12 +2843,6 @@ HechizoEstadoNPC_Err:
 End Sub
 
 Sub HechizoPropNPC(ByVal hIndex As Integer, ByVal NpcIndex As Integer, ByVal UserIndex As Integer, ByRef b As Boolean, ByRef IsAlive As Boolean)
-    '***************************************************
-    'Autor: Unknown (orginal version)
-    'Last Modification: 14/08/2007
-    'Handles the Spells that afect the Life NPC
-    '14/08/2007 Pablo (ToxicWaste) - Orden general.
-    '***************************************************
     On Error GoTo HechizoPropNPC_Err
     If NpcList(NpcIndex).flags.ImmuneToSpells <> 0 Then
         If UserIndex > 0 Then
@@ -2862,6 +2856,11 @@ Sub HechizoPropNPC(ByVal hIndex As Integer, ByVal NpcIndex As Integer, ByVal Use
     Dim DamageStr                   As String
     'Salud
     If IsSet(Hechizos(hIndex).Effects, e_SpellEffects.eDoHeal) Then
+        If NpcList(npcIndex).npcType = e_NPCType.Comun And NpcList(npcIndex).Hostile = NPC_HOSTILE_FLAG And Not IsValidUserRef(NpcList(npcIndex).MaestroUser) Then
+            Call WriteLocaleMsg(UserIndex, MSG_CANNOT_HEAL_HOSTILE_NPC, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_New_Naranja)
+            b = False
+            Exit Sub
+        End If
         If NpcList(NpcIndex).Stats.MinHp < NpcList(NpcIndex).Stats.MaxHp Then
             Damage = RandomNumber(Hechizos(hIndex).MinHp, Hechizos(hIndex).MaxHp)
             Damage = Damage * UserMod.GetMagicHealingBonus(UserList(UserIndex))

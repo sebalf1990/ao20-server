@@ -1608,3 +1608,4 @@ Public Const MSG_POISON_WEAPON_APPLIED_BY As Integer = 9094
 ' request was cancelled because the owner entered the game.
 Public Const MSG_CHARACTER_DELETED As Integer = 9095
 Public Const MSG_CHARACTER_DELETE_CANCELLED As Integer = 9096
+Public Const MSG_CANNOT_HEAL_HOSTILE_NPC As Integer = 2349

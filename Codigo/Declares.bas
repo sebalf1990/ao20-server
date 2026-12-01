@@ -1387,6 +1387,8 @@ Public Enum e_NPCType
     Transporter = 26
 End Enum
 
+Public Const NPC_HOSTILE_FLAG As Byte = 1
+
 Public Const MIN_APUÑALAR As Byte = 10
 '********** CONSTANTANTES ***********
 ''
