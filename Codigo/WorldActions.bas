@@ -410,7 +410,8 @@ Private Sub HandleFishingDeliveryNpcInteraction(ByVal UserIndex As Integer, ByVa
     Dim OroTotal            As Long
     CantPecesEspeciales = UBound(PecesEspeciales)
     If CantPecesEspeciales > 0 Then
-        For i = 1 To MAX_INVENTORY_SLOTS
+        ' Only the open slots, the same ones the payment uses (Protocol.HandleResponderPregunta, Case 5).
+        For i = 1 To UserList(UserIndex).CurrentInventorySlots
             For j = 1 To CantPecesEspeciales
                 If UserList(UserIndex).invent.Object(i).ObjIndex = PecesEspeciales(j).ObjIndex Then
                     PuntosTotales = PuntosTotales + (ObjData(UserList(UserIndex).invent.Object(i).ObjIndex).PuntosPesca * UserList(UserIndex).invent.Object(i).amount)
