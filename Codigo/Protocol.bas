@@ -3880,6 +3880,16 @@ Private Sub HandleCommerceBuy(ByVal UserIndex As Integer)
             Call WriteCommerceEnd(UserIndex)
             Exit Sub
         End If
+        'No se puede comerciar con un NPC mientras se comercia con otro usuario
+        If IsValidUserRef(.ComUsu.DestUsu) Then
+            ' Msg759=Ya estas comerciando
+            Call WriteLocaleMsg(UserIndex, MSG_COMERCIANDO, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_SUBASTA)
+            Exit Sub
+        End If
+        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > MAX_COMMERCE_DISTANCE Then
+            Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Exit Sub
+        End If
         'User compra el item
         Call Comercio(eModoComercio.Compra, UserIndex, .flags.TargetNPC.ArrayIndex, Slot, amount)
     End With
@@ -3942,7 +3952,24 @@ Private Sub HandleCommerceSell(ByVal UserIndex As Integer)
             Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareLocalizedChatOverHead(MSG_NOT_INTERESTED_IN_TRADING, NpcList(.flags.TargetNPC.ArrayIndex).Char.charindex, vbWhite))
             Exit Sub
         End If
-        'User compra el item del slot
+        'Only if in commerce mode....
+        If Not .flags.Comerciando Then
+            'Msg1137= No estas comerciando
+            Call WriteLocaleMsg(UserIndex, MSG_NO_COMERCIANDO_1137, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Call WriteCommerceEnd(UserIndex)
+            Exit Sub
+        End If
+        'No se puede comerciar con un NPC mientras se comercia con otro usuario
+        If IsValidUserRef(.ComUsu.DestUsu) Then
+            ' Msg759=Ya estas comerciando
+            Call WriteLocaleMsg(UserIndex, MSG_COMERCIANDO, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_SUBASTA)
+            Exit Sub
+        End If
+        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > MAX_COMMERCE_DISTANCE Then
+            Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Exit Sub
+        End If
+        'User vende el item del slot
         Call Comercio(eModoComercio.Venta, UserIndex, .flags.TargetNPC.ArrayIndex, Slot, amount)
     End With
     Exit Sub
@@ -4083,11 +4110,6 @@ Private Sub HandleUserCommerceOffer(ByVal UserIndex As Integer)
         Dim ElementalTags As Long
         Slot = reader.ReadInt8()
         amount = reader.ReadInt32()
-        If Slot <> FLAGORO Then
-            'Natural elemental tags are the one in the object
-            'User added elemental tags are the one in the user slots
-            ElementalTags = UserList(UserIndex).invent.Object(Slot).ElementalTags
-        End If
         'Is the commerce attempt valid??
         If Not IsValidUserRef(.ComUsu.DestUsu) Then
             Call FinComerciarUsu(UserIndex)
@@ -4101,6 +4123,11 @@ Private Sub HandleUserCommerceOffer(ByVal UserIndex As Integer)
         End If
         'If Amount is invalid, or slot is invalid and it's not gold, then ignore it.
         If ((Slot < 1 Or Slot > UserList(UserIndex).CurrentInventorySlots) And Slot <> FLAGORO) Or amount <= 0 Then Exit Sub
+        If Slot <> FLAGORO Then
+            'Natural elemental tags are the one in the object
+            'User added elemental tags are the one in the user slots
+            elementalTags = UserList(UserIndex).invent.Object(Slot).elementalTags
+        End If
         'Is the other player valid??
         If tUser < 1 Or tUser > MaxUsers Then Exit Sub
         'Is he still logged??
@@ -5180,7 +5207,6 @@ Private Sub HandleCommerceStart(ByVal UserIndex As Integer)
             End If
             'Is the other one dead??
             If UserList(.flags.TargetUser.ArrayIndex).flags.Muerto = 1 Then
-                Call FinComerciarUsu(.flags.TargetUser.ArrayIndex, True)
                 'Msg1166= ¡¡No podés comerciar con los muertos!!
                 Call WriteLocaleMsg(UserIndex, MSG_PODES_COMERCIAR_MUERTOS, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_SUBASTA)
                 Exit Sub
@@ -5193,7 +5219,6 @@ Private Sub HandleCommerceStart(ByVal UserIndex As Integer)
             End If
             'Check distance
             If .pos.Map <> UserList(.flags.TargetUser.ArrayIndex).pos.Map Or Distancia(UserList(.flags.TargetUser.ArrayIndex).pos, .pos) > 3 Then
-                Call FinComerciarUsu(.flags.TargetUser.ArrayIndex, True)
                 Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
             End If
@@ -5210,14 +5235,12 @@ Private Sub HandleCommerceStart(ByVal UserIndex As Integer)
             End If
             'Check if map is not safe
             If MapInfo(.pos.Map).Seguro = 0 Then
-                Call FinComerciarUsu(.flags.TargetUser.ArrayIndex, True)
                 'Msg1168= No se puede usar el comercio seguro en zona insegura.
                 Call WriteLocaleMsg(UserIndex, MSG_NO_PUEDE_USAR_COMERCIO_SEGURO_ZONA_INSEGURA, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
             End If
             'Is he already trading?? is it with me or someone else??
             If UserList(.flags.TargetUser.ArrayIndex).flags.Comerciando = True Then
-                Call FinComerciarUsu(.flags.TargetUser.ArrayIndex, True)
                 'Msg1169= No podés comerciar con el usuario en este momento.
                 Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_COMERCIAR_USUARIO_MOMENTO, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub

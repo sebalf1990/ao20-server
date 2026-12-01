@@ -36,6 +36,7 @@ Public Const FEATURE_DESTROY_NPC_BOUGHT_ITEMS As String = "destroy_npc_bought_it
 Public Const FEATURE_WORKER_SALE_BONUS        As String = "worker_sale_bonus"
 Public Const WORKER_SALE_BONUS_PER_LEVEL      As Single = 0.025
 Public Const MIN_SALE_PRICE_DIVISOR           As Byte = 2
+Public Const MAX_COMMERCE_DISTANCE             As Byte = 3
 
 Public Sub Comercio(ByVal Modo As eModoComercio, ByVal UserIndex As Integer, ByVal NpcIndex As Integer, ByVal Slot As Integer, ByVal Cantidad As Integer)
     On Error GoTo Comercio_Err
@@ -138,9 +139,10 @@ Public Sub Comercio(ByVal Modo As eModoComercio, ByVal UserIndex As Integer, ByV
             'Agrego que si vende el item, lo compre tambien.
             Dim LoVende As Boolean
             Dim i       As Integer
-            For i = 1 To NpcList(NpcIndex).invent.NroItems
+            For i = 1 To MAX_INVENTORY_SLOTS
                 If NpcList(NpcIndex).invent.Object(i).ObjIndex = Objeto.ObjIndex Then
                     LoVende = True
+                    Exit For
                 End If
             Next i
             If Not LoVende Then
@@ -157,15 +159,17 @@ Public Sub Comercio(ByVal Modo As eModoComercio, ByVal UserIndex As Integer, ByV
             Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_VENDER_ITEMS, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
+        precio = Fix(SalePrice(Objeto.ObjIndex, UserIndex) * Cantidad)
+        'Si el oro resultante supera el maximo no se vende (antes se quitaba el item y se perdia el oro)
+        If UserList(UserIndex).Stats.GLD + precio > MAXORO Then
+            ' Msg1998=No tienes suficiente lugar para agregar esa cantidad o item.
+            Call WriteLocaleMsg(UserIndex, MSG_NO_TIENES_SUFICIENTE_LUGAR_AGREGAR_ESA_CANTIDAD, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja, vbNullString)
+            Exit Sub
+        End If
         Call QuitarUserInvItem(UserIndex, Slot, Cantidad, False, "venta", _
             MSG_NO_POISONED_ARROWS_EQUIPPED)
         Call UpdateUserInv(False, UserIndex, Slot)
-        precio = Fix(SalePrice(Objeto.ObjIndex, UserIndex) * Cantidad)
-        ' El tope solo limita lo que se suma: nunca baja el oro que el personaje ya tenía
-        If UserList(UserIndex).Stats.GLD < MAXORO Then
-            UserList(UserIndex).Stats.GLD = UserList(UserIndex).Stats.GLD + precio
-            If UserList(UserIndex).Stats.GLD > MAXORO Then UserList(UserIndex).Stats.GLD = MAXORO
-        End If
+        UserList(UserIndex).Stats.GLD = UserList(UserIndex).Stats.GLD + precio
         Call WriteUpdateGold(UserIndex)
         ' Grupo 7 (plan 10.001, punto 7b): sell, solo catalogo (igual criterio que buy/craft).
         If modElementalBalanceLog.ElementalPlayerTelemetryEnabled() And modElementalBalanceLog.ElementalBalanceInCatalog(Objeto.ObjIndex) Then
@@ -299,6 +303,7 @@ Private Sub UpdateNpcInv(ByVal UpdateAll As Boolean, ByVal UserIndex As Integer,
             With NpcList(NpcIndex).invent.Object(LoopC)
                 obj.ObjIndex = .ObjIndex
                 obj.amount = .amount
+                val = 0
                 If .ObjIndex > 0 Then
                     val = Ceil(ObjData(.ObjIndex).Valor / Desc)
                 End If
