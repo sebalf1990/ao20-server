@@ -2793,6 +2793,7 @@ Sub LoadIntervalos()
     Call WorkFatigue_SetConfig(val(Lector.GetValue("WORKFATIGUE", "MinMinutos", CStr(WF_DEFAULT_MIN_MINUTES))), val(Lector.GetValue("WORKFATIGUE", "MaxMinutos", CStr(WF_DEFAULT_MAX_MINUTES))), val(Lector.GetValue("WORKFATIGUE", "SegundosDescanso", CStr(WF_DEFAULT_REST_SECONDS))))
     IntervalChangeGlobalQuestsState = val(Lector.GetValue("INTERVALOS", "IntervalChangeGlobalQuestsState"))
     IntervalPhoenixSpawn = val(Lector.GetValue("INTERVALOS", "IntervalPhoenixSpawn"))
+    IntervalPhoenixSpawnJitter = val(Lector.GetValue("INTERVALOS", "IntervalPhoenixSpawnJitter"))
     IntervalUnderworldSpawn = val(Lector.GetValue("INTERVALOS", "IntervalUnderworldSpawn"))
     '&&&&&&&&&&&&&&&&&&&&& FIN TIMERS &&&&&&&&&&&&&&&&&&&&&&&
     Set Lector = Nothing

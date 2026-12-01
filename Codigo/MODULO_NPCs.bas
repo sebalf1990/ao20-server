@@ -167,13 +167,6 @@ Sub MuereNpc(ByVal NpcIndex As Integer, ByVal UserIndex As Integer)
     If MiNPC.flags.InvasionIndex Then
         Call MuereNpcInvasion(MiNPC.flags.InvasionIndex, MiNPC.flags.IndexInInvasion)
     End If
-    If MiNPC.Numero = PHOENIX_NPC_INDEX Then
-        If IsPhoenixAlive Then
-            IsPhoenixAlive = False
-        Else
-            Call LogError("Phoenix killed while isnt alive, it was gm-Spawned or this is an error.")
-        End If
-    End If
     If NpcList(NpcIndex).ShowKillerConsole > 0 Then
         'Msg1986=¬1 ha muerto en manos de ¬2
         Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_NPC_KILLED_BY_USER, NpcList(NpcIndex).Name & "¬" & UserList(UserIndex).Name, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
@@ -439,6 +432,7 @@ Sub QuitarNPC(ByVal NpcIndex As Integer, ByVal releaseReason As e_DeleteSource)
     If Not ReleaseNpc(NpcIndex, releaseReason) Then
         Exit Sub
     End If
+    Call OnPhoenixRemoved(NpcIndex)
     If IsValidNpcRef(NpcList(NpcIndex).flags.Summoner) Then
         If NpcList(NpcList(NpcIndex).flags.Summoner.ArrayIndex).Contadores.CriaturasInvocadas > 0 Then
             'Resto 1 Npc invocado al invocador
