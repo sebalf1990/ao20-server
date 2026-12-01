@@ -609,15 +609,10 @@ WriteUpdateSta_Err:
     Call TraceError(Err.Number, Err.Description, "Argentum20Server.Protocol_Writes.WriteUpdateSta", Erl)
 End Sub
 
-''
-' Writes the "UpdateMana" message to the given user's outgoing data .incomingData.
-'
-' @param    UserIndex User to which the message is intended.
-' @remarks  The data is not actually sent until the buffer is properly flushed.
 Public Sub WriteUpdateMana(ByVal UserIndex As Integer)
     On Error GoTo WriteUpdateMana_Err
-    Call SendData(SendTarget.ToAdminsYDioses, UserList(UserIndex).GuildIndex, PrepareMessageCharUpdateMAN(UserIndex))
-    Call SendData(SendTarget.ToClanArea, UserList(UserIndex).GuildIndex, PrepareMessageCharUpdateMAN(UserIndex))
+    Call SendData(SendTarget.ToSuperioresArea, UserIndex, PrepareMessageCharUpdateMAN(UserIndex))
+    Call SendData(SendTarget.ToClanArea, UserIndex, PrepareMessageCharUpdateMAN(UserIndex))
     Call Writer.WriteInt16(ServerPacketID.eUpdateMana)
     Call Writer.WriteInt16(UserList(UserIndex).Stats.MinMAN)
     Call modSendData.SendData(ToIndex, UserIndex)
@@ -627,16 +622,10 @@ WriteUpdateMana_Err:
     Call TraceError(Err.Number, Err.Description, "Argentum20Server.Protocol_Writes.WriteUpdateMana", Erl)
 End Sub
 
-''
-' Writes the "UpdateHP" message to the given user's outgoing data .incomingData.
-'
-' @param    UserIndex User to which the message is intended.
-' @remarks  The data is not actually sent until the buffer is properly flushed.
 Public Sub WriteUpdateHP(ByVal UserIndex As Integer)
-    'Call SendData(SendTarget.ToDiosesYclan, UserIndex, PrepareMessageCharUpdateHP(UserIndex))
     On Error GoTo WriteUpdateHP_Err
-    Call SendData(SendTarget.ToAdminsYDioses, UserList(UserIndex).GuildIndex, PrepareMessageCharUpdateHP(UserIndex))
-    Call SendData(SendTarget.ToClanArea, UserList(UserIndex).GuildIndex, PrepareMessageCharUpdateHP(UserIndex))
+    Call SendData(SendTarget.ToSuperioresArea, UserIndex, PrepareMessageCharUpdateHP(UserIndex))
+    Call SendData(SendTarget.ToClanArea, UserIndex, PrepareMessageCharUpdateHP(UserIndex))
     Call SendData(SendTarget.ToGroupButIndex, UserIndex, PrepareMessageCharUpdateHP(UserIndex))
     Call Writer.WriteInt16(ServerPacketID.eUpdateHP)
     Call Writer.WriteInt16(UserList(UserIndex).Stats.MinHp)
