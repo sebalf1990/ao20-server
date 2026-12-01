@@ -33,12 +33,144 @@ Sub IniciarDeposito(ByVal UserIndex As Integer)
         Exit Sub
     End If
     UserList(UserIndex).flags.Comerciando = True
+    Call MoveLockedItemsToBank(UserIndex)
     Call UpdateBanUserInv(True, UserIndex, 0, "IniciarDeposito")
     Call WriteBankInit(UserIndex)
     Exit Sub
 ErrHandler:
     Call TraceError(Err.Number, Err.Description, "modBanco.IniciarDeposito", Erl)
 End Sub
+
+' Plan 2026-12-01-evento-navidad: si la cuenta bajo de nivel, los objetos de los espacios que ya no tiene no se ven ni
+' se pueden usar. Al abrir la boveda pasan ahi. Es el mismo cambio que un deposito comun: solo memoria, y lo guarda el
+' guardado normal. NO hacerlo al cargar el personaje ni escribir la base aparte: los guardados de la sesion anterior
+' pueden seguir en vuelo, y una base adelantada al snapshot duplica el objeto si se lo retira antes de guardar.
+' A diferencia del deposito manual, acepta objetos newbie (si no, quedarian bloqueados).
+Private Sub MoveLockedItemsToBank(ByVal UserIndex As Integer)
+    On Error GoTo MoveLockedItemsToBank_Err
+    Dim invSlot      As Integer
+    Dim bankSlot     As Integer
+    Dim movedCount   As Integer
+    Dim blockedCount As Integer
+    Dim newAmount    As Integer
+    Dim emptyItem    As t_UserOBJ
+    Dim movedItem    As t_UserOBJ
+    Dim auditText    As String
+
+    If Not IsFeatureEnabled("locked_items_to_bank") Then Exit Sub
+    With UserList(UserIndex)
+        If .CurrentInventorySlots < MAX_USERINVENTORY_SLOTS Then Exit Sub
+        For invSlot = .CurrentInventorySlots + 1 To MAX_INVENTORY_SLOTS
+            If IsMovableLockedItem(UserIndex, invSlot) Then
+                bankSlot = FindBankSlotForItem(UserIndex, .invent.Object(invSlot))
+                If bankSlot = 0 Then
+                    blockedCount = blockedCount + 1
+                Else
+                    ' Todas las cuentas van ANTES de tocar los objetos: un error en el medio no puede duplicar ni perder.
+                    ' NroItems no se usa ni se ajusta aca: se desfasa con los depositos a una pila elegida y podria desbordar.
+                    movedItem = .invent.Object(invSlot)
+                    newAmount = CInt(CLng(.BancoInvent.Object(bankSlot).amount) + CLng(movedItem.amount))
+                    If .BancoInvent.Object(bankSlot).ObjIndex = 0 Then
+                        .BancoInvent.Object(bankSlot) = movedItem
+                    Else
+                        .BancoInvent.Object(bankSlot).amount = newAmount
+                    End If
+                    .invent.Object(invSlot) = emptyItem
+                    movedCount = movedCount + 1
+                    auditText = auditText & " " & invSlot & ":" & movedItem.ObjIndex & "x" & movedItem.amount & ">" & bankSlot
+                End If
+            End If
+        Next invSlot
+
+        ' Texto literal con el id dinamico: funciona con el cliente publicado (mismo caso que DeleteCancelNotice).
+        If movedCount > 0 Then
+            Call RecountItems(UserIndex)
+            .flags.ModificoInventario = True
+            .flags.ModificoInventarioBanco = True
+            Call LogAudit("ESPACIOS_A_BOVEDA", "char_id=" & .Id & " account_id=" & .AccountID & " movidos_en_memoria=" & movedCount & _
+                          " sin_lugar=" & blockedCount & " detalle(espacio:objeto x cantidad > boveda):" & auditText)
+            Call WriteLocaleMsg(UserIndex, MSG_DYNAMIC_MESSAGE_BOX, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFOBOLD, _
+                                "Pasamos a tu bóveda los objetos que estaban en espacios cerrados (" & movedCount & ").")
+        End If
+        If blockedCount > 0 Then
+            Call WriteLocaleMsg(UserIndex, MSG_DYNAMIC_MESSAGE_BOX, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFOBOLD, _
+                                "Tu bóveda no tiene lugar para todo: quedan objetos en espacios cerrados (" & blockedCount & "). No se perdieron. Hacé lugar y volvé a abrirla.")
+        End If
+    End With
+    Exit Sub
+MoveLockedItemsToBank_Err:
+    Call TraceError(Err.Number, Err.Description, "modBanco.MoveLockedItemsToBank char_id=" & UserList(UserIndex).Id & _
+                    " movidos_en_memoria=" & movedCount & auditText, Erl)
+End Sub
+
+' Al entrar: avisa si hay objetos en espacios cerrados. No mueve nada.
+Public Sub NotifyLockedItems(ByVal UserIndex As Integer)
+    On Error GoTo NotifyLockedItems_Err
+    Dim invSlot     As Integer
+    Dim lockedCount As Integer
+    If Not IsFeatureEnabled("locked_items_to_bank") Then Exit Sub
+    For invSlot = UserList(UserIndex).CurrentInventorySlots + 1 To MAX_INVENTORY_SLOTS
+        If IsMovableLockedItem(UserIndex, invSlot) Then lockedCount = lockedCount + 1
+    Next invSlot
+    If lockedCount > 0 Then
+        Call WriteLocaleMsg(UserIndex, MSG_DYNAMIC_MESSAGE_BOX, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFOBOLD, _
+                            "Tenés objetos en espacios cerrados del inventario (" & lockedCount & "). No se perdieron: abrí tu bóveda y pasan ahí.")
+    End If
+    Exit Sub
+NotifyLockedItems_Err:
+    Call TraceError(Err.Number, Err.Description, "modBanco.NotifyLockedItems", Erl)
+End Sub
+
+' NroItems de los dos lados = espacios realmente ocupados.
+Private Sub RecountItems(ByVal UserIndex As Integer)
+    Dim slotNumber As Integer
+    Dim invCount   As Integer
+    Dim bankCount  As Integer
+    With UserList(UserIndex)
+        For slotNumber = 1 To MAX_INVENTORY_SLOTS
+            If .invent.Object(slotNumber).ObjIndex > 0 Then invCount = invCount + 1
+        Next slotNumber
+        For slotNumber = 1 To MAX_BANCOINVENTORY_SLOTS
+            If .BancoInvent.Object(slotNumber).ObjIndex > 0 Then bankCount = bankCount + 1
+        Next slotNumber
+        .invent.NroItems = invCount
+        .BancoInvent.NroItems = bankCount
+    End With
+End Sub
+
+' Un objeto en uso no se mueve. El barco no usa Equipped y al entrar navegando se busca en todo el inventario:
+' mientras navega no se mueve ninguno, tampoco si EquippedShipSlot quedo sin asignar.
+Private Function IsMovableLockedItem(ByVal UserIndex As Integer, ByVal invSlot As Integer) As Boolean
+    With UserList(UserIndex).invent
+        If .Object(invSlot).ObjIndex < 1 Or .Object(invSlot).ObjIndex > UBound(ObjData) Then Exit Function
+        If .Object(invSlot).amount < 1 Or .Object(invSlot).Equipped <> 0 Then Exit Function
+        If UserList(UserIndex).flags.Navegando = 1 And ObjData(.Object(invSlot).ObjIndex).OBJType = e_OBJType.otShips Then Exit Function
+        IsMovableLockedItem = (invSlot <> .EquippedShipSlot)
+    End With
+End Function
+
+' Espacio de la boveda donde entra la pila entera: primero una igual con lugar, despues uno vacio. 0 = no entra.
+Private Function FindBankSlotForItem(ByVal UserIndex As Integer, ByRef item As t_UserOBJ) As Integer
+    Dim bankSlot As Integer
+    Dim maxStack As Long
+    maxStack = GetMaxInvOBJ()
+    With UserList(UserIndex).BancoInvent
+        For bankSlot = 1 To MAX_BANCOINVENTORY_SLOTS
+            If .Object(bankSlot).ObjIndex = item.ObjIndex And .Object(bankSlot).ElementalTags = item.ElementalTags Then
+                If CLng(.Object(bankSlot).amount) + CLng(item.amount) <= maxStack Then
+                    FindBankSlotForItem = bankSlot
+                    Exit Function
+                End If
+            End If
+        Next bankSlot
+        For bankSlot = 1 To MAX_BANCOINVENTORY_SLOTS
+            If .Object(bankSlot).ObjIndex = 0 Then
+                FindBankSlotForItem = bankSlot
+                Exit Function
+            End If
+        Next bankSlot
+    End With
+End Function
 
 Sub IniciarBanco(ByVal UserIndex As Integer)
     On Error GoTo IniciarBanco_Err
