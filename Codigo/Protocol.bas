@@ -7416,7 +7416,9 @@ Private Sub HandleResponderPregunta(ByVal UserIndex As Integer)
                             .flags.pregunta = 0
                             Exit Sub
                         End If
-                        For i = 1 To MAX_INVENTORY_SLOTS
+                        ' Only the open slots: QuitarUserInvItem rejects the locked ones, so a fish there was paid but
+                        ' never removed and could be delivered again. Keep it equal to the offer in WorldActions.
+                        For i = 1 To .CurrentInventorySlots
                             For j = 1 To UBound(PecesEspeciales)
                                 If .invent.Object(i).ObjIndex = PecesEspeciales(j).ObjIndex Then
                                     Call VigiaFuente(UserIndex, "pesca_especial")  ' E2 vigia (modVigia)
