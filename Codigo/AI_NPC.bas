@@ -38,6 +38,7 @@ Private Const GUARD_PARALYZE_SPELL     As Integer = 25
 Private Const GUARD_DAMAGE_SPELL       As Integer = 204
 Private Const GUARD_NPC_VISION_RANGE   As Byte = 8
 Private Const GUARD_NPC_SPELL_INTERVAL As Long = 1500
+Private Const PET_FOLLOW_DISTANCE      As Long = 3
 
 
 Public Sub NpcDummyUpdate(ByVal NpcIndex As Integer)
@@ -1131,13 +1132,12 @@ Public Sub SeguirAmo(ByVal NpcIndex As Integer)
         If Not IsValidUserRef(.MaestroUser) Or Not .flags.Follow Then Exit Sub
         ' Si la mascota no tiene objetivo establecido.
         If Not IsValidUserRef(.TargetUser) And Not IsValidNpcRef(.TargetNPC) Then
-            If EnRangoVision(NpcIndex, .MaestroUser.ArrayIndex) Then
-                If UserList(.MaestroUser.ArrayIndex).flags.Muerto = 0 And UserList(.MaestroUser.ArrayIndex).flags.invisible = 0 And UserList( _
-                        .MaestroUser.ArrayIndex).flags.Oculto = 0 And Distancia(.pos, UserList(.MaestroUser.ArrayIndex).pos) > 3 Then
-                    ' Caminamos cerca del usuario
-                    Call AI_CaminarConRumbo(NpcIndex, UserList(.MaestroUser.ArrayIndex).pos)
-                    Exit Sub
-                End If
+            If PetMustCatchUpOwner(NpcIndex) Then
+                ' Caminamos cerca del usuario
+                Dim followPos As t_WorldPos
+                followPos = GetPetFollowDestination(NpcIndex)
+                Call AI_CaminarConRumbo(NpcIndex, followPos)
+                Exit Sub
             End If
             Call AI_CaminarSinRumbo(NpcIndex)
         End If
@@ -1146,6 +1146,47 @@ Public Sub SeguirAmo(ByVal NpcIndex As Integer)
 ErrorHandler:
     Call TraceError(Err.Number, Err.Description, "AIv2.SeguirAmo", Erl)
 End Sub
+
+' True while an idle following pet is too far from its visible, living owner on the same map.
+' The vision range is ignored on purpose: the owner walks faster than the pet and would be lost.
+Public Function PetMustCatchUpOwner(ByVal NpcIndex As Integer) As Boolean
+    On Error GoTo PetMustCatchUpOwner_Err
+    Dim ownerIndex As Integer
+    With NpcList(NpcIndex)
+        If .Movement <> e_TipoAI.SigueAmo Or Not .flags.Follow Then Exit Function
+        If Not IsValidUserRef(.MaestroUser) Then Exit Function
+        If IsValidUserRef(.TargetUser) Or IsValidNpcRef(.TargetNPC) Then Exit Function
+        ownerIndex = .MaestroUser.ArrayIndex
+        If UserList(ownerIndex).pos.Map <> .pos.Map Then Exit Function
+        If UserList(ownerIndex).flags.Muerto <> 0 Or UserList(ownerIndex).flags.invisible <> 0 Or UserList(ownerIndex).flags.Oculto <> 0 Then Exit Function
+        PetMustCatchUpOwner = Distancia(.pos, UserList(ownerIndex).pos) > PET_FOLLOW_DISTANCE
+    End With
+    Exit Function
+PetMustCatchUpOwner_Err:
+    Call TraceError(Err.Number, Err.Description, "AI.PetMustCatchUpOwner", Erl)
+End Function
+
+' Owner position clamped to the pet's pathfinding window: SeekPath only resets its table inside that window.
+Private Function GetPetFollowDestination(ByVal NpcIndex As Integer) As t_WorldPos
+    On Error GoTo GetPetFollowDestination_Err
+    Dim ownerPos   As t_WorldPos
+    Dim clampedPos As t_WorldPos
+    Dim maxStep    As Integer
+    With NpcList(NpcIndex)
+        ownerPos = UserList(.MaestroUser.ArrayIndex).pos
+        clampedPos = ownerPos
+        maxStep = Int(.pathFindingInfo.RangoVision)
+        If maxStep < 1 Then maxStep = 1
+        If ownerPos.x > .pos.x + maxStep Then clampedPos.x = .pos.x + maxStep
+        If ownerPos.x < .pos.x - maxStep Then clampedPos.x = .pos.x - maxStep
+        If ownerPos.y > .pos.y + maxStep Then clampedPos.y = .pos.y + maxStep
+        If ownerPos.y < .pos.y - maxStep Then clampedPos.y = .pos.y - maxStep
+    End With
+    GetPetFollowDestination = clampedPos
+    Exit Function
+GetPetFollowDestination_Err:
+    Call TraceError(Err.Number, Err.Description, "AI.GetPetFollowDestination", Erl)
+End Function
 
 Private Sub RestoreOldMovement(ByVal NpcIndex As Integer)
     On Error GoTo RestoreOldMovement_Err

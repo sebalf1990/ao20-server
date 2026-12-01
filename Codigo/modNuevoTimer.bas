@@ -265,7 +265,12 @@ Public Function IntervaloPermiteMoverse(ByVal NpcIndex As Integer) As Boolean
     Dim nowRaw As Long: nowRaw = GetTickCountRaw()
     With NpcList(NpcIndex)
         Dim Interval As Long
-        Interval = CLng(.IntervaloMovimiento / GetNpcSpeedModifiers(NpcIndex))
+        Interval = .IntervaloMovimiento
+        ' A pet catching up with its owner uses the player's walk interval; speed modifiers still apply.
+        If IntervaloCaminar > 0 And Interval > IntervaloCaminar Then
+            If PetMustCatchUpOwner(NpcIndex) Then Interval = IntervaloCaminar
+        End If
+        Interval = CLng(Interval / GetNpcSpeedModifiers(NpcIndex))
         If Interval < 0 Then Interval = 0
         If DeadlinePassed(nowRaw, .Contadores.IntervaloMovimiento) Then
             .Contadores.IntervaloMovimiento = AddMod32(nowRaw, Interval)
