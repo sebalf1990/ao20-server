@@ -613,6 +613,7 @@ Public Sub WriteUpdateMana(ByVal UserIndex As Integer)
     On Error GoTo WriteUpdateMana_Err
     Call SendData(SendTarget.ToSuperioresArea, UserIndex, PrepareMessageCharUpdateMAN(UserIndex))
     Call SendData(SendTarget.ToClanArea, UserIndex, PrepareMessageCharUpdateMAN(UserIndex))
+    Call SendData(SendTarget.ToGroupButIndex, UserIndex, PrepareMessageCharUpdateMAN(UserIndex))
     Call Writer.WriteInt16(ServerPacketID.eUpdateMana)
     Call Writer.WriteInt16(UserList(UserIndex).Stats.MinMAN)
     Call modSendData.SendData(ToIndex, UserIndex)
@@ -4122,6 +4123,8 @@ Public Function PrepareUpdateGroupInfo(ByVal UserIndex As Integer)
             Writer.WriteInt16 (UserList(.Miembros(i).ArrayIndex).Char.head)
             Writer.WriteInt16 (UserList(.Miembros(i).ArrayIndex).Stats.MinHp)
             Writer.WriteInt16 (UserList(.Miembros(i).ArrayIndex).Stats.MaxHp)
+            Writer.WriteInt16 (UserList(.Miembros(i).ArrayIndex).Stats.MinMAN)
+            Writer.WriteInt16 (UserList(.Miembros(i).ArrayIndex).Stats.MaxMAN)
         Next i
     End With
     
