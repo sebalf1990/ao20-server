@@ -232,7 +232,7 @@ Public Function AprenderProfesion(ByVal UserIndex As Integer, ByVal ProfesionId 
         Call WriteLocaleMsg(UserIndex, MSG_PROF_YA_TIENE_2, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
         Exit Function
     End If
-    Call Execute("INSERT OR REPLACE INTO user_professions (user_id, profession_id, learned_at) VALUES (?, ?, strftime('%s','now'));", UserList(UserIndex).Id, CInt(ProfesionId))
+    Call ExecuteForCharacter(UserList(UserIndex).Id, "INSERT OR REPLACE INTO user_professions (user_id, profession_id, learned_at) VALUES (?, ?, strftime('%s','now'));", UserList(UserIndex).Id, CInt(ProfesionId))
     Call RefrescarHerramientasInventario(UserIndex, ProfesionId)
     Call WriteProfessionsUpdate(UserIndex)
     Call WriteLocaleMsg(UserIndex, MSG_PROF_APRENDIDA_OK, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, CStr(ProfesionId))
@@ -262,9 +262,9 @@ Public Function OlvidarProfesion(ByVal UserIndex As Integer, ByVal ProfesionId A
         If UserList(UserIndex).ProfessionForgotCount < 255 Then
             UserList(UserIndex).ProfessionForgotCount = UserList(UserIndex).ProfessionForgotCount + 1
         End If
-        Call Execute("UPDATE user SET profession_forgot_count = ? WHERE id = ?;", CLng(UserList(UserIndex).ProfessionForgotCount), UserList(UserIndex).Id)
+        Call ExecuteForCharacter(UserList(UserIndex).Id, "UPDATE user SET profession_forgot_count = ? WHERE id = ?;", CLng(UserList(UserIndex).ProfessionForgotCount), UserList(UserIndex).Id)
     End If
-    Call Execute("DELETE FROM user_professions WHERE user_id = ? AND profession_id = ?;", UserList(UserIndex).Id, CInt(ProfesionId))
+    Call ExecuteForCharacter(UserList(UserIndex).Id, "DELETE FROM user_professions WHERE user_id = ? AND profession_id = ?;", UserList(UserIndex).Id, CInt(ProfesionId))
     Call RefrescarHerramientasInventario(UserIndex, ProfesionId)
     Call WriteProfessionsUpdate(UserIndex)
     Call WriteLocaleMsg(UserIndex, MSG_PROF_OLVIDADA_OK, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, CStr(ProfesionId))
@@ -444,8 +444,8 @@ Public Sub ResetUserProfessions(ByVal UserIndex As Integer)
         UserList(UserIndex).Professions(i) = 0
     Next i
     UserList(UserIndex).ProfessionForgotCount = 0
-    Call Execute("DELETE FROM user_professions WHERE user_id = ?;", UserList(UserIndex).Id)
-    Call Execute("UPDATE user SET profession_forgot_count = 0 WHERE id = ?;", UserList(UserIndex).Id)
+    Call ExecuteForCharacter(UserList(UserIndex).Id, "DELETE FROM user_professions WHERE user_id = ?;", UserList(UserIndex).Id)
+    Call ExecuteForCharacter(UserList(UserIndex).Id, "UPDATE user SET profession_forgot_count = 0 WHERE id = ?;", UserList(UserIndex).Id)
     ' Desequipar y refrescar las herramientas que quedaron sin permiso.
     For i = 1 To MAX_INVENTORY_SLOTS
         ObjIdx = UserList(UserIndex).invent.Object(i).ObjIndex

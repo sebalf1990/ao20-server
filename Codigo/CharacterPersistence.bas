@@ -265,6 +265,16 @@ Public Function LoadCharacterFromDB(ByVal UserIndex As Integer, Optional ByRef f
     LoadCharacterFromDB = False
     With UserList(UserIndex)
         Debug.Assert .id > 0
+        ' Un personaje cuyo ultimo guardado no se pudo completar al cerrar el server no entra hasta que se aplique a mano
+        If IsCharacterSaveBlocked(.id) Then
+            failureReason = "Tu personaje está bloqueado porque su último guardado no se pudo completar. Contactá a un administrador."
+            Exit Function
+        End If
+        ' Nunca cargar un personaje cuyo ultimo guardado todavia no termino
+        If Not CharacterSaveFinished(.id) Then
+            failureReason = "Tu personaje todavía se está guardando. Esperá unos segundos y volvé a intentar."
+            Exit Function
+        End If
         ' Load main character data using the user name.
         Set RS = Query(QUERY_LOAD_MAINPJ, .id)
         If RS Is Nothing Then Exit Function
@@ -664,6 +674,7 @@ Public Sub SaveCharacterDB(ByVal UserIndex As Integer, Optional ByVal Logout As 
             Call LogDatabaseError("Error trying to save an user not logged in SaveCharacterDB")
             Exit Sub
         End If
+        Call BeginCharacterSave(.Id)
         Call SaveCharacterMainDB(UserList(UserIndex), QueryBreakdown, Logout)
         Call SaveCharacterSpellsDB(UserList(UserIndex), QueryBreakdown)
         Call SaveCharacterInventoryDB(UserList(UserIndex), QueryBreakdown)
@@ -680,12 +691,22 @@ Public Sub SaveCharacterDB(ByVal UserIndex As Integer, Optional ByVal Logout As 
         Call SaveCharacterQuestsDB(UserList(UserIndex), QueryBreakdown, Builder)
         Call SaveCharacterQuestsDoneDB(UserList(UserIndex), QueryBreakdown, Builder)
         Call SaveCharacterInventorySkinsDB(UserIndex, QueryBreakdown)
-        Call InitUserPersistSnapshot(UserIndex)
+        Dim CommitTimer As Long
+        Dim CommitKept  As Boolean
+        CommitTimer = GetTickCountRaw()
+        CommitKept = CommitCharacterSave()
+        Call AppendQueryDuration(QueryBreakdown, "commit", CommitTimer)
+        ' Si el lote se descarto por malo, el snapshot ya quedo marcado como cambiado: no se refresca
+        If CommitKept Then Call InitUserPersistSnapshot(UserIndex)
         Call LogSaveCharacterDuration(PerformanceTimer, QueryBreakdown, .name, .Id)
     End With
     Exit Sub
 ErrorHandler:
     Call LogDatabaseError("Error en SaveUserDatabase. UserName: " & UserList(UserIndex).name & ". " & Err.Number & " - " & Err.Description)
+    If IsRecordingCharacterSave() Then
+        Call AbortCharacterSave
+        Call InvalidateUserPersistSnapshot(UserIndex)
+    End If
 End Sub
 
 Private Sub SaveCharacterMainDB(ByRef U As t_User, ByRef QueryBreakdown As String, Optional ByVal Logout As Boolean = False)
@@ -1213,6 +1234,35 @@ Public Sub InitUserPersistSnapshot(ByVal UserIndex As Integer)
     End With
 End Sub
 
+' Marca todo como distinto de lo guardado: el proximo guardado vuelve a escribir todas las partes.
+Public Sub InvalidateUserPersistSnapshot(ByVal UserIndex As Integer)
+    Dim i As Long
+    With UserList(UserIndex)
+        For i = 1 To MAXUSERHECHIZOS
+            .Persist.LastSpells(i) = -1
+        Next i
+        For i = 1 To MAX_INVENTORY_SLOTS
+            .Persist.LastInventory(i).ObjIndex = -1
+        Next i
+        For i = 1 To MAX_BANCOINVENTORY_SLOTS
+            .Persist.LastBank(i).ObjIndex = -1
+        Next i
+        For i = 1 To NUMSKILLS
+            .Stats.SkillDirty(i) = True
+        Next i
+        For i = 1 To MAXMASCOTAS
+            .Persist.LastPetType(i) = -1
+        Next i
+        ' Quests are written per dirty slot, and the dirty flag is cleared when the part is recorded
+        For i = 1 To MAXUSERQUESTS
+            .Persist.LastQuests(i).QuestIndex = -1
+            .QuestStats.Quests(i).Dirty = True
+        Next i
+        ' A saved count different from the real one makes HaveQuestsDoneChanged true
+        ReDim .Persist.LastQuestsDone(1 To .QuestStats.NumQuestsDone + 1)
+    End With
+End Sub
+
 Public Function HaveSpellsChanged(ByVal UserIndex As Integer) As Boolean
     Dim i As Long
     With UserList(UserIndex)
@@ -1487,6 +1537,7 @@ Public Sub SaveChangesInUser(ByVal UserIndex As Integer)
             Call LogDatabaseError("Error trying to save a user not logged in SaveChangesInUser")
             Exit Sub
         End If
+        Call BeginCharacterSave(.Id)
 
         Call SaveCharacterMainDB(UserList(UserIndex), QueryBreakdown)
         Call PerformTimeLimitCheck(PerformanceTimer, "SaveChangesInUser [" & .name & "] main data id:" & .Id, 50)
@@ -1530,6 +1581,9 @@ Public Sub SaveChangesInUser(ByVal UserIndex As Integer)
         Call SaveCharacterInventorySkinsDB(UserIndex, QueryBreakdown)
         Call PerformTimeLimitCheck(PerformanceTimer, "SaveChangesInUser [" & .name & "] inventory skins update id:" & .Id, 50)
 
+        Call CommitCharacterSave
+        Call PerformTimeLimitCheck(PerformanceTimer, "SaveChangesInUser [" & .name & "] commit id:" & .Id, 50)
+
         .Counters.LastSave = GetTickCountRaw()
 
         Call PerformTimeLimitCheck(TotalPerformanceTimer, "SaveChangesInUser [" & .name & "] total id:" & .Id, 50)
@@ -1541,6 +1595,10 @@ Public Sub SaveChangesInUser(ByVal UserIndex As Integer)
 
 ErrorHandler:
     Call LogDatabaseError("Error in SaveChangesInUser. UserName: " & UserList(UserIndex).name & ". " & Err.Number & " - " & Err.Description)
+    If IsRecordingCharacterSave() Then
+        Call AbortCharacterSave
+        Call InvalidateUserPersistSnapshot(UserIndex)
+    End If
 End Sub
 
 Public Sub SaveNewCharacterDB(ByVal UserIndex As Integer)
@@ -1549,10 +1607,14 @@ Public Sub SaveNewCharacterDB(ByVal UserIndex As Integer)
 #If LOGIN_STRESS_TEST = 1 Then
     If UserList(UserIndex).AccountID = -9999 Then Exit Sub
 #End If
-    Dim LoopC    As Long
-    Dim ParamC   As Integer
-    Dim Params() As Variant
+    Dim LoopC           As Long
+    Dim ParamC          As Integer
+    Dim Params()        As Variant
+    Dim TransactionOpen As Boolean
+    Dim NewId           As Long
     With UserList(UserIndex)
+        ' Id = 0 means the character was not created (ConnectNewUser checks it)
+        .Id = 0
         Dim i As Integer
         i = 0
         ReDim Params(0 To 26)
@@ -1584,15 +1646,19 @@ Public Sub SaveNewCharacterDB(ByVal UserIndex As Integer)
         Params(post_increment(i)) = .Stats.MinAGU
         Params(post_increment(i)) = .flags.Desnudo
         Params(post_increment(i)) = .Faccion.Status
+        ' Todo el personaje nuevo va en una transaccion explicita y se escribe ahora: o queda completo o no se crea.
+        ' En modo estricto un error de Execute o Query llega hasta el manejador de abajo.
+        Call SetDatabaseStrict(True)
+        Call ExecuteControl("BEGIN IMMEDIATE")
+        TransactionOpen = True
         Call Query(QUERY_SAVE_MAINPJ, Params)
         ' Para recibir el ID del user
         Dim RS As ADODB.Recordset
         Set RS = Query("SELECT last_insert_rowid()")
-        If RS Is Nothing Then
-            .Id = 1
-        Else
-            .Id = val(RS.Fields(0).value)
-        End If
+        If RS Is Nothing Then Err.Raise vbObjectError + 3, "CharacterPersistence.SaveNewCharacterDB", "no new character id"
+        NewId = CLng(val(RS.Fields(0).value))
+        If NewId <= 0 Then Err.Raise vbObjectError + 3, "CharacterPersistence.SaveNewCharacterDB", "no new character id"
+        .Id = NewId
         ' ******************* SPELLS **********************
         ReDim Params(MAXUSERHECHIZOS * 3 - 1)
         ParamC = 0
@@ -1645,10 +1711,18 @@ Public Sub SaveNewCharacterDB(ByVal UserIndex As Integer)
             ParamC = ParamC + 3
         Next LoopC
         Call Execute(QUERY_SAVE_PETS, Params)
+        Call ExecuteControl("COMMIT")
+        TransactionOpen = False
+        Call SetDatabaseStrict(False)
     End With
     Exit Sub
 ErrorHandler:
-    Call LogDatabaseError("Error en SaveNewUserDatabase. UserName: " & UserList(UserIndex).name & ". " & Err.Number & " - " & Err.Description)
+    Dim CreateErrKind As e_DbErrorKind
+    Call LogDatabaseError("Error en SaveNewUserDatabase. UserName: " & UserList(UserIndex).name & ". " & CaptureDatabaseError(CreateErrKind))
+    Call SetDatabaseStrict(False)
+    UserList(UserIndex).Id = 0
+    ' Reabrir la conexion deshace la transaccion: no queda ninguna parte del personaje
+    If TransactionOpen Then Call Database_Reopen
 End Sub
 
 Function LoadSkinsInventory(ByVal UserIndex As Integer) As Boolean
@@ -1823,8 +1897,14 @@ Dim DeleteParamIndex            As Long
     Exit Function
 
 SaveInventorySkins_Error:
+    Dim skinsErrNumber      As Long
+    Dim skinsErrDescription As String
+    skinsErrNumber = Err.Number
+    skinsErrDescription = Err.Description
     SaveInventorySkins = False
-    Call Logging.TraceError(Err.Number, Err.Description, "CharacterPersistence.SaveInventorySkins Nick: " & UserList(UserIndex).name, Erl())
+    Call Logging.TraceError(skinsErrNumber, skinsErrDescription, "CharacterPersistence.SaveInventorySkins Nick: " & UserList(UserIndex).name, Erl())
+    ' Durante un guardado el error aborta el lote entero: no se confirma un guardado sin las skins
+    If IsRecordingCharacterSave() Then Err.Raise skinsErrNumber, "CharacterPersistence.SaveInventorySkins", skinsErrDescription
 
 End Function
 Private Function SetupUserProfessions(ByRef User As t_User) As Boolean
@@ -1878,5 +1958,11 @@ Private Sub SaveCharacterProfessionsDB(ByRef U As t_User, ByRef QueryBreakdown A
     Call AppendQueryDuration(QueryBreakdown, "save professions", QueryTimer)
     Exit Sub
 SaveCharacterProfessionsDB_Err:
-    Call LogDatabaseError("Error en SaveCharacterProfessionsDB: " & U.name & ". " & Err.Number & " - " & Err.Description)
+    Dim professionsErrNumber      As Long
+    Dim professionsErrDescription As String
+    professionsErrNumber = Err.Number
+    professionsErrDescription = Err.Description
+    Call LogDatabaseError("Error en SaveCharacterProfessionsDB: " & U.name & ". " & professionsErrNumber & " - " & professionsErrDescription)
+    ' Durante un guardado el error aborta el lote entero
+    If IsRecordingCharacterSave() Then Err.Raise professionsErrNumber, "CharacterPersistence.SaveCharacterProfessionsDB", professionsErrDescription
 End Sub

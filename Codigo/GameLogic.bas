@@ -1581,9 +1581,9 @@ Public Sub resetPj(ByVal UserIndex As Integer, Optional ByVal borrarHechizos As 
         Call WriteUpdateUserStats(UserIndex)
         Call WriteUpdateHungerAndThirst(UserIndex)
         Call UpdateUserInv(True, UserIndex, 0)
-        Call Execute("update user set is_reset = 1 where id = ?;", .Id)
-        Call Execute("update quest set quest_id = 0, npcs = 0, npcstarget = 0 where user_id = ?;", .Id)
-        Call Execute("delete from quest_done where user_id = ?;", .Id)
+        Call ExecuteForCharacter(.Id, "update user set is_reset = 1 where id = ?;", .Id)
+        Call ExecuteForCharacter(.Id, "update quest set quest_id = 0, npcs = 0, npcstarget = 0 where user_id = ?;", .Id)
+        Call ExecuteForCharacter(.Id, "delete from quest_done where user_id = ?;", .Id)
         Call ResetQuestStats(UserIndex)
         Call WarpUserChar(UserIndex, .pos.Map, .pos.x, .pos.y, True)
     End With

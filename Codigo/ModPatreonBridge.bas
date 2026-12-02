@@ -310,6 +310,11 @@ Public Sub SyncPatreonBridgeCredits(ByVal UserIndex As Integer)
     Dim rsUpd As ADODB.Recordset
     Set rsUpd = Query("update account set offline_patron_credits = offline_patron_credits + ? where id = ?;", _
                     totalCredits, accountID)
+    If rsUpd Is Nothing Then
+        ' The claim was already accepted by the web: the credits must be reconciled by hand
+        Call LogCreditosPatreon("ERROR bridge claim NOT applied (la escritura fallo) | accountID: " & accountID & " | creditos: " & totalCredits & " | conciliar")
+        Exit Sub
+    End If
     Set rsUpd = Nothing
     ' Releer el saldo real de SQL y propagarlo a TODAS las sesiones en linea de la cuenta (no queda memoria vieja).
     Dim creditsNow As Long

@@ -222,6 +222,7 @@ Module=modElementalBalanceLog; Codigo\modElementalBalanceLog.bas
 Class=PoisonMinorEffect; Codigo\PoisonMinorEffect.cls
 Module=modPoisonResist; Codigo\modPoisonResist.bas
 Module=modSafeRestart; Codigo\modSafeRestart.bas
+Module=modCharacterSave; Codigo\modCharacterSave.bas
 Class=PoisonHemoEffect; Codigo\PoisonHemoEffect.cls
 Class=PoisonNeuroEffect; Codigo\PoisonNeuroEffect.cls
 Module=ModCastle; Codigo\ModCastle.bas

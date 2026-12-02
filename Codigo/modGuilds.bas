@@ -269,7 +269,13 @@ Public Function CrearNuevoClan(ByVal FundadorIndex As Integer, _
         'constructor custom de la clase clan
         Set guilds(CANTIDADDECLANES) = New clsClan
         'Damos de alta al clan como nuevo inicializando sus archivos
-        Call guilds(CANTIDADDECLANES).InicializarNuevoClan(GuildName, CANTIDADDECLANES, Alineacion, UserList(FundadorIndex).Id)
+        If Not guilds(CANTIDADDECLANES).InicializarNuevoClan(GuildName, CANTIDADDECLANES, Alineacion, UserList(FundadorIndex).Id) Then
+            ' The guild row could not be saved: undo the in-memory slot and refuse the creation
+            Set guilds(CANTIDADDECLANES) = Nothing
+            CANTIDADDECLANES = CANTIDADDECLANES - 1
+            refError = 2022
+            Exit Function
+        End If
         'seteamos codex y descripcion
         Call guilds(CANTIDADDECLANES).SetDesc(Desc)
         Call guilds(CANTIDADDECLANES).SetGuildNews("¡Bienvenido a " & GuildName & "! Clan creado con alineación : " & Alineacion2String(Alineacion) & ".")

@@ -168,7 +168,13 @@ End Function
 Public Sub RefundAfterFailedDelivery(ByVal UserIndex As Integer, ByVal AccountID As Long, ByVal Amount As Long, ByVal Reason As String)
     On Error GoTo RefundAfterFailedDelivery_Err
     Dim creditsNow As Long
-    Call Query("update account set offline_patron_credits = offline_patron_credits + ? where id = ?;", Amount, AccountID)
+    Dim rsRefund   As ADODB.Recordset
+    Set rsRefund = Query("update account set offline_patron_credits = offline_patron_credits + ? where id = ?;", Amount, AccountID)
+    If rsRefund Is Nothing Then
+        ' The refund was not written: do not log it as done
+        Call LogCreditosPatreon("ERROR reembolso fallido (la escritura fallo) | accountID: " & AccountID & " | monto: " & Amount & " | conciliar")
+        Exit Sub
+    End If
     If ReadAccountCreditsFromDb(AccountID, creditsNow) Then
         Call SyncAccountCreditsInMemory(AccountID, creditsNow)
         If UserIndex > 0 Then Call writeUpdateShopClienteCredits(UserIndex)
