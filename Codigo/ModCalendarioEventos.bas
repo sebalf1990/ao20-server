@@ -17,6 +17,9 @@ Option Explicit
 '  - The opened event is followed by a hook in ModLobby.ReleaseLobby (CalendarioEventos_LobbyLiberado), not by
 '    polling: the lobby pool is LIFO and reuses an index right away, polling could confuse two events.
 '  - Invasions are NOT scheduled here (Modo=INVASION is rejected by the loader).
+'  - AvisoPrevioMin minutes before a turno every player gets ONE console notice, only if the turno could open
+'    right now (same blocks as the opening): a notice for an event that will be postponed would be a lie.
+'    A blocked notice is retried every tick until the start (players may log in meanwhile), logged once.
 '  - An error inside the tick is trapped here and never reaches Minuto_Timer.
 
 Private Const ARCHIVO_CALENDARIO As String = "CalendarioEventos.dat"
@@ -35,6 +38,8 @@ Private m_PendienteFecha() As String   ' occurrence that was blocked at least on
 Private m_Intentos()       As Long
 Private m_UltimoIntentoMin() As Long   ' CalMinutosDesdeEpoca of the last blocked attempt, -1 = none
 Private m_UltimoMotivo()   As String
+Private m_FechaAvisada()   As String   ' "yyyy-mm-dd" of the last occurrence whose notice was sent
+Private m_AvisoSaltado()   As String   ' "yyyy-mm-dd" of the last occurrence whose skipped notice was logged
 
 ' The event this module opened and is still following.
 Private m_SegActivo        As Boolean
@@ -69,6 +74,8 @@ Private Sub CalReiniciarEstado(ByVal cantidad As Long)
     ReDim m_Intentos(0 To CAL_MAX_TURNOS) As Long
     ReDim m_UltimoIntentoMin(0 To CAL_MAX_TURNOS) As Long
     ReDim m_UltimoMotivo(0 To CAL_MAX_TURNOS) As String
+    ReDim m_FechaAvisada(0 To CAL_MAX_TURNOS) As String
+    ReDim m_AvisoSaltado(0 To CAL_MAX_TURNOS) As String
     Dim i As Long
     For i = 0 To CAL_MAX_TURNOS
         m_UltimoIntentoMin(i) = -1
@@ -242,6 +249,8 @@ Public Sub CalendarioEventos_Tick()
     Dim ahoraMin    As Long
     Dim i           As Long
     Dim fechaInicio As String
+    Dim fechaAviso  As String
+    Dim faltan      As Long
     If Not m_Cargado Then Exit Sub
     ' Peak of registered players of the event being followed (the hook only sees it after the lobby is emptied).
     If m_SegActivo Then
@@ -256,6 +265,9 @@ Public Sub CalendarioEventos_Tick()
     ahora = CalAhora()
     ahoraMin = CalMinutosDesdeEpoca(ahora)
     For i = 1 To m_NumTurnos
+        If TurnoDebeAvisar(m_Turnos(i).DiasMask, m_Turnos(i).MinutoDelDia, m_Cfg.AvisoPrevioMin, ahora, m_FechaAvisada(i), fechaAviso, faltan) Then
+            Call CalAvisarTurno(i, fechaAviso, faltan)
+        End If
         If TurnoDebeDisparar(m_Turnos(i).DiasMask, m_Turnos(i).MinutoDelDia, m_Turnos(i).VentanaMin, ahora, m_FechaProcesada(i), fechaInicio) Then
             ' Every turno in its window is evaluated: while another event is followed it is blocked and registered as postponed.
             Call CalEvaluarTurno(i, ahoraMin, fechaInicio)
@@ -325,6 +337,34 @@ Private Sub CalEvaluarTurno(ByVal i As Long, ByVal ahoraMin As Long, ByVal fecha
     Exit Sub
 CalEvaluarTurno_Err:
     Call TraceError(Err.Number, Err.Description, "ModCalendarioEventos.CalEvaluarTurno", Erl)
+End Sub
+
+' Notice to every player before a turno. A blocked notice is not marked as sent (the next tick retries it while
+' the start is ahead) and logs one line per occurrence, not one per minute.
+Private Sub CalAvisarTurno(ByVal i As Long, ByVal fechaInicio As String, ByVal minutosFaltan As Long)
+    On Error GoTo CalAvisarTurno_Err
+    Dim varIdx      As Long
+    Dim motivo      As String
+    Dim descripcion As String
+    Dim texto       As String
+    varIdx = m_Turnos(i).VarIdx
+    motivo = CalMotivoBloqueo(varIdx)
+    If LenB(motivo) <> 0 Then
+        If m_AvisoSaltado(i) <> fechaInicio Then
+            m_AvisoSaltado(i) = fechaInicio
+            Call LogInfoServidor("[Calendario] " & m_Turnos(i).Texto & " notice skipped for " & fechaInicio & ": " & motivo & ".")
+        End If
+        Exit Sub
+    End If
+    m_FechaAvisada(i) = fechaInicio
+    descripcion = m_Variantes(varIdx).Settings.Description
+    If LenB(descripcion) = 0 Then descripcion = CalNombreModo(m_Variantes(varIdx).Modo)
+    texto = CalTextoAviso(descripcion, minutosFaltan, m_Variantes(varIdx).Settings.InscriptionFee)
+    Call SendData(SendTarget.ToAll, 0, PrepareMessageConsoleMsg(texto, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+    Call LogInfoServidor("[Calendario] " & m_Turnos(i).Texto & " notice sent for " & fechaInicio & ", " & minutosFaltan & " min before.")
+    Exit Sub
+CalAvisarTurno_Err:
+    Call TraceError(Err.Number, Err.Description, "ModCalendarioEventos.CalAvisarTurno", Erl)
 End Sub
 
 ' The window of an occurrence that was blocked every time is over: it ends OMITIDO, with ONE notice to the staff.

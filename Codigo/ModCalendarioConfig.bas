@@ -287,6 +287,45 @@ Public Function TurnoDebeDisparar(ByVal diasMask As Long, ByVal minutoDelDia As 
     TurnoDebeDisparar = True
 End Function
 
+' THE notice decision: `ahora` is inside [start - avisoMin, start) of an occurrence that starts TODAY or
+' TOMORROW (a notice can cross midnight backwards) and that occurrence was not noticed yet. fechaInicio =
+' "yyyy-mm-dd" of the start day (same key as TurnoDebeDisparar), minutosFaltan = whole minutes to the start.
+' avisoMin = 0 disables the notice.
+Public Function TurnoDebeAvisar(ByVal diasMask As Long, ByVal minutoDelDia As Long, ByVal avisoMin As Long, ByVal ahora As Date, ByVal ultimaFechaAvisada As String, ByRef fechaInicio As String, ByRef minutosFaltan As Long) As Boolean
+    Dim offsetDias As Long
+    Dim dia        As Date
+    Dim inicioMin  As Long
+    Dim ahoraMin   As Long
+    If avisoMin <= 0 Then Exit Function
+    ahoraMin = CalMinutosDesdeEpoca(ahora)
+    For offsetDias = 0 To 1
+        dia = DateAdd("d", offsetDias, DateValue(ahora))
+        If (diasMask And CalBitDelDia(dia)) <> 0 Then
+            inicioMin = CalMinutosDesdeEpoca(dia) + minutoDelDia
+            If ahoraMin >= inicioMin - avisoMin And ahoraMin < inicioMin Then
+                If Format$(dia, "yyyy-mm-dd") = ultimaFechaAvisada Then Exit Function
+                fechaInicio = Format$(dia, "yyyy-mm-dd")
+                minutosFaltan = inicioMin - ahoraMin
+                TurnoDebeAvisar = True
+                Exit Function
+            End If
+        End If
+    Next offsetDias
+End Function
+
+' Text of the notice every player reads before an automatic event. cuota = 0 leaves the fee out.
+Public Function CalTextoAviso(ByVal descripcion As String, ByVal minutosFaltan As Long, ByVal cuota As Long) As String
+    Dim texto As String
+    If Right$(descripcion, 1) = "." Then descripcion = Left$(descripcion, Len(descripcion) - 1)
+    If minutosFaltan = 1 Then
+        texto = "Evento automático en 1 minuto: " & descripcion & "."
+    Else
+        texto = "Evento automático en " & minutosFaltan & " minutos: " & descripcion & "."
+    End If
+    If cuota > 0 Then texto = texto & " Inscripción: " & cuota & " monedas de oro."
+    CalTextoAviso = texto
+End Function
+
 ' Next start of the turno that is still ahead of `ahora` (within 8 days), or 0 if the mask is empty.
 Public Function CalProximoInicio(ByVal diasMask As Long, ByVal minutoDelDia As Long, ByVal ahora As Date) As Date
     Dim offsetDias As Long
@@ -444,7 +483,7 @@ Private Sub CalLeerSeccionCalendario(ByRef ini As clsIniManager, ByRef cfg As t_
     cfg.Version = CalLeerEnRango(ini, "Version", 1, 1, 1)
     cfg.VentanaMin = CalLeerEnRango(ini, "VentanaMin", CAL_VENTANA_MIN_DEFAULT, 5, 180)
     cfg.ReintentoMin = CalLeerEnRango(ini, "ReintentoMin", CAL_REINTENTO_MIN_DEFAULT, 5, 60)
-    ' AvisoPrevioMin is parsed and validated but no notice is sent yet (planned for after the beta opening).
+    ' AvisoPrevioMin: minutes before a turno when every player gets a console notice (0 = no notice).
     cfg.AvisoPrevioMin = CalLeerEnRango(ini, "AvisoPrevioMin", CAL_AVISO_PREVIO_DEFAULT, 0, 30)
     cfg.BloquearConInvasion = (CalLeerEnRango(ini, "BloquearConInvasion", 1, 0, 1) <> 0)
 End Sub

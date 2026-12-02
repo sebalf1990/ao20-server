@@ -19,6 +19,9 @@ Public Function test_suite_calendario() As Boolean
     Call UnitTesting.RunTest("test_cal_validate_ranges_no_byte_overflow", test_cal_validate_ranges_no_byte_overflow())
     Call UnitTesting.RunTest("test_cal_validate_modes", test_cal_validate_modes())
     Call UnitTesting.RunTest("test_cal_next_start", test_cal_next_start())
+    Call UnitTesting.RunTest("test_cal_notice_window", test_cal_notice_window())
+    Call UnitTesting.RunTest("test_cal_notice_midnight_and_once", test_cal_notice_midnight_and_once())
+    Call UnitTesting.RunTest("test_cal_notice_text", test_cal_notice_text())
     test_suite_calendario = True
 End Function
 
@@ -109,6 +112,44 @@ Private Function test_cal_one_fire_per_date() As Boolean
     ok = ok And Not TurnoDebeDisparar(CAL_DIA_VIE, 1430, 30, TestFecha(2026, 11, 28, 0, 5), "2026-11-27", f)
     ok = ok And TurnoDebeDisparar(CAL_DIA_VIE, 1430, 30, TestFecha(2026, 11, 28, 0, 5), "2026-11-20", f)
     test_cal_one_fire_per_date = ok
+End Function
+
+' Friday 21:00, notice 5: [20:55, 21:00), minutes left counted to the start; 0 disables it.
+Private Function test_cal_notice_window() As Boolean
+    Dim f  As String
+    Dim m  As Long
+    Dim ok As Boolean
+    ok = Not TurnoDebeAvisar(CAL_DIA_VIE, 1260, 5, TestFecha(2026, 11, 27, 20, 54), vbNullString, f, m)
+    ok = ok And TurnoDebeAvisar(CAL_DIA_VIE, 1260, 5, TestFecha(2026, 11, 27, 20, 55), vbNullString, f, m)
+    ok = ok And (f = "2026-11-27") And (m = 5)
+    ok = ok And TurnoDebeAvisar(CAL_DIA_VIE, 1260, 5, TestFecha(2026, 11, 27, 20, 58), vbNullString, f, m)
+    ok = ok And (m = 2)
+    ok = ok And Not TurnoDebeAvisar(CAL_DIA_VIE, 1260, 5, TestFecha(2026, 11, 27, 21, 0), vbNullString, f, m)
+    ok = ok And Not TurnoDebeAvisar(CAL_DIA_SAB, 1260, 5, TestFecha(2026, 11, 27, 20, 57), vbNullString, f, m)
+    ok = ok And Not TurnoDebeAvisar(CAL_DIA_VIE, 1260, 0, TestFecha(2026, 11, 27, 20, 59), vbNullString, f, m)
+    test_cal_notice_window = ok
+End Function
+
+' Saturday 00:02, notice 5: the notice starts Friday 23:57 and keys on the start day. One notice per date.
+Private Function test_cal_notice_midnight_and_once() As Boolean
+    Dim f  As String
+    Dim m  As Long
+    Dim ok As Boolean
+    ok = TurnoDebeAvisar(CAL_DIA_SAB, 2, 5, TestFecha(2026, 11, 27, 23, 57), vbNullString, f, m)
+    ok = ok And (f = "2026-11-28") And (m = 5)
+    ok = ok And Not TurnoDebeAvisar(CAL_DIA_SAB, 2, 5, TestFecha(2026, 11, 27, 23, 58), "2026-11-28", f, m)
+    ok = ok And Not TurnoDebeAvisar(CAL_DIA_SAB, 2, 5, TestFecha(2026, 11, 28, 0, 1), "2026-11-28", f, m)
+    ok = ok And TurnoDebeAvisar(CAL_DIA_SAB, 2, 5, TestFecha(2026, 11, 28, 0, 1), "2026-11-21", f, m)
+    ok = ok And (m = 1)
+    test_cal_notice_midnight_and_once = ok
+End Function
+
+Private Function test_cal_notice_text() As Boolean
+    Dim ok As Boolean
+    ok = (CalTextoAviso("DeathMatch nivel 25 a 35", 5, 3000) = "Evento automático en 5 minutos: DeathMatch nivel 25 a 35. Inscripción: 3000 monedas de oro.")
+    ok = ok And (CalTextoAviso("Cacería", 1, 0) = "Evento automático en 1 minuto: Cacería.")
+    ok = ok And (CalTextoAviso("Cacería.", 2, 0) = "Evento automático en 2 minutos: Cacería.")
+    test_cal_notice_text = ok
 End Function
 
 Private Function test_cal_parse_dias_hora() As Boolean
