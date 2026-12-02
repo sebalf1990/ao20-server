@@ -136,26 +136,29 @@ End Sub
 
 ' @param Fundador Nombre del fundador del clan
 '
-Public Sub InicializarNuevoClan(ByVal GuildName As String, ByVal GuildNumber As Integer, ByVal alignment As e_ALINEACION_GUILD, ByVal founder As Long)
+' Returns False when the guild row could not be saved (the caller undoes the creation).
+Public Function InicializarNuevoClan(ByVal GuildName As String, ByVal GuildNumber As Integer, ByVal alignment As e_ALINEACION_GUILD, ByVal founder As Long) As Boolean
     On Error GoTo InicializarNuevoClan_Err
+    Dim rsInsert As ADODB.Recordset
+    InicializarNuevoClan = False
     p_GuildName = GuildName
     p_Alineacion = alignment
     p_GuildNumber = GuildNumber
     p_Leader = founder
     p_Founder = founder
-    Call Query("INSERT INTO guilds (founder_id, guild_name, alignment, leader_id) VALUES (?,?,?,?)", p_Founder, p_GuildName, p_Alineacion, p_Leader)
+    Set rsInsert = Query("INSERT INTO guilds (founder_id, guild_name, alignment, leader_id) VALUES (?,?,?,?)", p_Founder, p_GuildName, p_Alineacion, p_Leader)
+    If rsInsert Is Nothing Then Exit Function
     ' Para recibir el ID del user
     Dim RS As ADODB.Recordset
     Set RS = Query("SELECT last_insert_rowid()")
-    If RS Is Nothing Then
-        p_GuildId = 1
-    Else
-        p_GuildId = val(RS.Fields(0).value)
-    End If
-    Exit Sub
+    If RS Is Nothing Then Exit Function
+    p_GuildId = val(RS.Fields(0).value)
+    If p_GuildId <= 0 Then Exit Function
+    InicializarNuevoClan = True
+    Exit Function
 InicializarNuevoClan_Err:
     Call TraceError(Err.Number, Err.Description, "clsClan.InicializarNuevoClan", Erl)
-End Sub
+End Function
 
 Public Sub ProcesarFundacionDeOtroClan()
     On Error GoTo ProcesarFundacionDeOtroClan_Err

@@ -827,6 +827,12 @@ Private Function ApplyMaoLock(ByVal charId As Long, ByVal sellerAcc As Long) As 
         Exit Function
     End If
 
+    ' A character whose last save is still queued is not touched: the web retries later
+    If HasPendingSave(charId) Then
+        ApplyMaoLock = "error;char_online"
+        Exit Function
+    End If
+
     Call Query("UPDATE user SET is_locked_in_mao = 1 WHERE id = ? AND account_id = ? AND is_locked_in_mao = 0;", charId, sellerAcc)
 
     Dim rs As ADODB.Recordset
@@ -919,6 +925,11 @@ Private Function ApplyMaoTransfer(ByVal charId As Long, ByVal fromAcc As Long, B
     Dim uref As t_UserReference
     uref = NameIndex(charName)
     If IsValidUserRef(uref) Then
+        ApplyMaoTransfer = "error;char_online"
+        Exit Function
+    End If
+    ' A character whose last save is still queued is not touched: the web retries later
+    If HasPendingSave(charId) Then
         ApplyMaoTransfer = "error;char_online"
         Exit Function
     End If
@@ -1255,6 +1266,11 @@ Private Function ApplyMarkCharDelete(ByVal charId As Long, ByVal email As String
         ApplyMarkCharDelete = "error;char_online"
         Exit Function
     End If
+    ' A character whose last save is still queued is not touched: the web retries later
+    If HasPendingSave(charId) Then
+        ApplyMarkCharDelete = "error;char_online"
+        Exit Function
+    End If
     If CBool(SanitizeNullValue(rs!is_locked_in_mao, 0)) Then
         ApplyMarkCharDelete = "error;mao_locked"
         Exit Function
@@ -1340,6 +1356,11 @@ Private Function ApplySetCharDeleted(ByVal charId As Long, ByVal email As String
         ApplySetCharDeleted = "error;char_online"
         Exit Function
     End If
+    ' A character whose last save is still queued is not touched: the web retries later
+    If HasPendingSave(charId) Then
+        ApplySetCharDeleted = "error;char_online"
+        Exit Function
+    End If
     If CBool(SanitizeNullValue(rs!is_locked_in_mao, 0)) Then
         ApplySetCharDeleted = "error;mao_locked"
         Exit Function
@@ -1371,9 +1392,18 @@ Private Function ApplySetCharDeleted(ByVal charId As Long, ByVal email As String
         End If
     End If
 
+    ' The spouse row (spouse, message_info) is also rewritten by a queued save
+    If spouseId > 0 Then
+        If HasPendingSave(spouseId) Then
+            ApplySetCharDeleted = "error;char_online"
+            Exit Function
+        End If
+    End If
+
     Dim newLeaderId As Long
     Dim wasInGuild As Boolean
     Dim txOk As Boolean
+    Dim txOpen As Boolean
     Dim rsTx As ADODB.Recordset
 
     DBError = vbNullString
@@ -1385,6 +1415,7 @@ Private Function ApplySetCharDeleted(ByVal charId As Long, ByVal email As String
         Exit Function
     End If
 
+    txOpen = True
     txOk = CharOps_DeleteInTransaction(charId, charName, spouseId, spouseOnline, newLeaderId, wasInGuild)
     If txOk Then
         DBError = vbNullString
@@ -1400,6 +1431,7 @@ Private Function ApplySetCharDeleted(ByVal charId As Long, ByVal email As String
         Exit Function
     End If
 
+    txOpen = False
     ' Verificacion por relectura: la post-condicion real es deleted = 1.
     Set rs = Query("SELECT deleted FROM user WHERE id = ?;", charId)
     If rs Is Nothing Then
@@ -1434,6 +1466,8 @@ Private Function ApplySetCharDeleted(ByVal charId As Long, ByVal email As String
     Exit Function
 ApplySetCharDeleted_Err:
     Call LogError("ApplySetCharDeleted error: " & Err.Description & " - char " & charId)
+    ' Queries now share the main connection: an open transaction must not outlive the function
+    If txOpen Then Call Query("ROLLBACK")
     ApplySetCharDeleted = "error;unknown_error"
 End Function
 

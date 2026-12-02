@@ -631,17 +631,11 @@ GiveMoneyToPlayer_Err:
 End Function
 
 Private Function AcreditarOroOffline(ByVal UserId As Long, ByVal amount As Long) As Boolean
-    ' Offline credit by UserId. Normal operation: Execute (asynchronous ADO, fine while the process
-    ' lives). While the server is closing the process dies right after the save, so the write must be
-    ' complete before returning: Query is the synchronous door (Nothing = it failed).
+    ' Offline credit by UserId. Execute is synchronous, so the write is complete when it returns.
+    ' The credit is relative (gold + amount): if the character has a pending save batch it is appended to it,
+    ' so it runs after the batch instead of being overwritten by it.
     On Error GoTo AcreditarOroOffline_Err
-    If m_Cerrando Then
-        Dim rsClose As ADODB.Recordset
-        Set rsClose = Query("UPDATE user SET gold = gold + ? WHERE id = ?;", amount, UserId)
-        AcreditarOroOffline = Not (rsClose Is Nothing)
-    Else
-        AcreditarOroOffline = Execute("UPDATE user SET gold = gold + ? WHERE id = ?;", amount, UserId)
-    End If
+    AcreditarOroOffline = ExecuteForCharacter(UserId, "UPDATE user SET gold = gold + ? WHERE id = ?;", amount, UserId)
     Exit Function
 AcreditarOroOffline_Err:
     Call TraceError(Err.Number, Err.Description, "ModLobby.AcreditarOroOffline", Erl)

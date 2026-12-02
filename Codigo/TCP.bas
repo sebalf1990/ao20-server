@@ -399,6 +399,13 @@ Function ConnectNewUser(ByVal UserIndex As Integer, _
         End If
         UltimoChar = UCase$(name)
         Call SaveNewUser(UserIndex)
+#If LOGIN_STRESS_TEST = 0 Then
+        ' SaveNewCharacterDB deja Id = 0 si el personaje no se pudo crear
+        If .Id <= 0 Then
+            Call WriteShowMessageBox(UserIndex, MSG_HA_OCURRIDO_UN_ERROR_INTERNO_EN_EL_SERVIDOR_ESTAMOS_TRATANDO_DE_RESOLVERLO, vbNullString)
+            Exit Function
+        End If
+#End If
         ConnectNewUser = True
         ' newUser=True also with PYMMO=0 so the client shows the welcome tutorial.
         ' Upstream sends False when PYMMO=0 (af912b72); this project always runs PYMMO=0.

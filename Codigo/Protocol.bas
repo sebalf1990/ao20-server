@@ -1457,6 +1457,8 @@ Private Sub HandleLoginAccount(ByVal ConnectionID As Long)
         Call KickConnection(ConnectionID)
         Exit Sub
     End If
+    ' Only before entering the game.
+    If UserList(UserIndex).flags.UserLogged Then Exit Sub
     If (username = "" Or Password = "" Or LenB(Password) <= 3) Then
         Call WriteErrorMsg(UserIndex, "Parametros incorrectos")
         Call CloseSocket(UserIndex)
@@ -1543,8 +1545,9 @@ Private Sub HandleLoginExistingChar(ByVal ConnectionID As Long)
     Dim char_id As Long
     char_id = reader.ReadInt32
     user_name = reader.ReadString8
-    UserList(UserIndex).id = char_id
-    Call ConnectUser(UserIndex, user_name)
+    ' Only before entering the game. ConnectUserByID reads the name and sets the id once the character is validated.
+    If UserList(UserIndex).flags.UserLogged Then Exit Sub
+    Call ConnectUserByID(UserIndex, char_id)
     Exit Sub
 ErrHandler:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleLoginExistingChar", Erl)
@@ -1975,6 +1978,8 @@ Private Sub HandleLoginNewChar(ByVal ConnectionID As Long)
 113     Class = reader.ReadInt()
 116     head = reader.ReadInt()
 118     Hogar = reader.ReadInt()
+        ' Only before entering the game.
+        If UserList(UserIndex).flags.UserLogged Then Exit Sub
 
 
 132     If aClon.MaxPersonajes(UserList(UserIndex).ConnectionDetails.IP) Then

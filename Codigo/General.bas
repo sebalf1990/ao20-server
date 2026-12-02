@@ -559,6 +559,7 @@ Sub Main()
     'Conecto base de datos
     Call Database_Connect
     Call Database_Connect_Async
+    Call LoadBlockedCharacterSaves
     ' Construimos las querys grandes
     Call Contruir_Querys
     Call PreparePreparedCommands
@@ -714,6 +715,7 @@ Sub Main()
         Call PerformTimeLimitCheck(PerformanceTimer, "General UpdateNpcRadarTick")
         Call MaybeRunGameEvents
         Call PerformTimeLimitCheck(PerformanceTimer, "General MaybeRunGameEvents")
+        Call MaybeFlushPendingSaves
         Call MaybeRunUserAutoSave
         Call PerformTimeLimitCheck(PerformanceTimer, "General MaybeRunUserAutoSave")
         ' Reinicio/apagado seguro por archivo de solicitud (plan 09.001, Ola 1)
@@ -1768,6 +1770,7 @@ Public Sub CerrarServidor()
         End If
     Next
     Call UnloadAntiCheat
+    Call FinishPendingSavesOnShutdown
     If Database_Enabled Then Database_Close
     ' Todo cierre real del server pasa por aca y termina en el End de abajo, que mata el
     ' proceso sin volver a Main: por eso la liberacion va aca. La llamada que hay al final
@@ -2342,7 +2345,13 @@ Public Sub LoadDBMigrations()
             If LCase$(Right$(Description, 4)) = ".sql" Then
                 Description = Left$(Description, Len(Description) - 4)
             End If
-            If Not RunScriptInFile(App.Path & "/ScriptsDB/" & Files(i), date_, Description) Then
+            ' Migrations run without foreign keys, as they did when Query used its own connections. The pragma is a
+            ' no-op inside a transaction, so it is switched outside RunScriptInFile (which returns on every path).
+            Dim MigrationOk As Boolean
+            Call SetMigrationForeignKeys(False)
+            MigrationOk = RunScriptInFile(App.Path & "/ScriptsDB/" & Files(i), date_, Description)
+            Call SetMigrationForeignKeys(True)
+            If Not MigrationOk Then
                 Call Err.raise(5, , "invalid - " & Files(i))
             End If
         End If
@@ -2352,6 +2361,18 @@ LoadDBMigrations_Err:
     'MsgBox removido: en server headless un fallo de migracion colgaba el arranque
     'esperando un click. El error queda en el log de errores (TraceError).
     Call TraceError(Err.Number, Err.Description, "General.LoadDBMigrations", Erl)
+End Sub
+
+Private Sub SetMigrationForeignKeys(ByVal Enabled As Boolean)
+    On Error GoTo SetMigrationForeignKeys_Err
+    If Enabled Then
+        Call ExecuteControl("PRAGMA foreign_keys = ON")
+    Else
+        Call ExecuteControl("PRAGMA foreign_keys = OFF")
+    End If
+    Exit Sub
+SetMigrationForeignKeys_Err:
+    Call LogDatabaseError("SetMigrationForeignKeys(" & Enabled & "): " & Err.Number & " - " & Err.Description)
 End Sub
 
 Function FileText(Filename$) As String

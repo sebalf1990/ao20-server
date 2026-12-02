@@ -1492,7 +1492,13 @@ Public Function BuildPoisonSnapshot(ByRef EffectList As t_EffectOverTimeList) As
     Next i
     Exit Function
 BuildPoisonSnapshot_Err:
-    Call TraceError(Err.Number, Err.Description, "EffectsOverTime.BuildPoisonSnapshot", Erl)
+    Dim snapshotErrNumber      As Long
+    Dim snapshotErrDescription As String
+    snapshotErrNumber = Err.Number
+    snapshotErrDescription = Err.Description
+    Call TraceError(snapshotErrNumber, snapshotErrDescription, "EffectsOverTime.BuildPoisonSnapshot", Erl)
+    ' While a character save is being built a partial value must not be saved: the error aborts the whole batch
+    If IsRecordingCharacterSave() Then Err.Raise snapshotErrNumber, "EffectsOverTime.BuildPoisonSnapshot", snapshotErrDescription
 End Function
 
 ' Recrea los venenos de una foto sobre un usuario recien logueado, con los parametros guardados y el

@@ -29,6 +29,31 @@ Public Const DatabaseFileName = "Database.db"
 
 ' Bank save prepared command cache (one per async connection)
 Private BankSaveCmdInit As Boolean
+
+' While True, Execute and Query raise their errors instead of swallowing them (explicit transactions that must be all or nothing)
+Private DatabaseStrict As Boolean
+
+' Wait this long for a locked database before failing (the busy_timeout pragma is ignored by this ODBC driver)
+Private Const DATABASE_BUSY_TIMEOUT_MS As Long = 250
+Private Const ERR_STRICT_EXECUTE As Long = vbObjectError + 2
+
+' How a database error is handled (see CaptureDatabaseError)
+Public Enum e_DbErrorKind
+    eDbErrBad = 0
+    eDbErrBusy = 1
+    eDbErrUnavailable = 2
+End Enum
+
+Private Const ERR_OBJECT_NOT_SET     As Long = 91
+Private Const ERR_OBJECT_CLOSED      As Long = 3704
+Private Const ERR_CONNECTION_CLOSED  As Long = 3709
+' ADO reports a failed provider call (including a busy SQLite database) with this generic number and text
+Private Const ERR_GENERIC_PROVIDER   As Long = -2147467259
+Private Const SQLITE_BUSY            As Long = 5
+' A Query that fails busy is retried in place for up to this long (the connection timeout is short)
+Private Const QUERY_BUSY_RETRY_MS    As Long = 2000
+Private Const QUERY_RETRY_SLEEP_MS   As Long = 25
+Private Const SQLITE_LOCKED          As Long = 6
 Private BankSaveCmd()   As ADODB.Command
 
 ' Opens the async ADO connection pool used by non-blocking Execute operations.
@@ -63,11 +88,7 @@ End Sub
 Public Sub Database_Connect()
     On Error GoTo Database_Connect_Err
     Dim ConnectionID As String
-    If Len(Database_Source) <> 0 Then
-        ConnectionID = "DATA SOURCE=" & Database_Source & ";"
-    Else
-        ConnectionID = "DRIVER={SQLite3 ODBC Driver};DATABASE=" & App.Path & "\" & DatabaseFileName
-    End If
+    ConnectionID = BuildMainConnectionString()
     Set Connection = New ADODB.Connection
     Connection.CursorLocation = adUseClient
     Connection.ConnectionString = ConnectionID
@@ -81,6 +102,113 @@ Database_Connect_Err:
     Call LogDatabaseError("Database Error: " & Err.Number & " - " & Err.Description & " - Database_Connect")
 End Sub
 
+' Connection string of the main connection. Only the DRIVER= form gets the busy timeout.
+Private Function BuildMainConnectionString() As String
+    If Len(Database_Source) <> 0 Then
+        BuildMainConnectionString = "DATA SOURCE=" & Database_Source & ";"
+    Else
+        BuildMainConnectionString = "DRIVER={SQLite3 ODBC Driver};DATABASE=" & App.Path & "\" & DatabaseFileName & ";Timeout=" & DATABASE_BUSY_TIMEOUT_MS
+    End If
+End Function
+
+' Closes and opens the main connection again. Closing it undoes any transaction that was left open.
+Public Function Database_Reopen(Optional ByVal LogFailure As Boolean = True) As Boolean
+    On Error Resume Next
+    If Not Connection Is Nothing Then
+        If Connection.State <> adStateClosed Then Call Connection.Close
+    End If
+    Set Connection = Nothing
+    Err.Clear
+    On Error GoTo Database_Reopen_Err
+    Set Connection = New ADODB.Connection
+    Connection.CursorLocation = adUseClient
+    Connection.ConnectionString = BuildMainConnectionString()
+    Call Connection.Open
+    Call Connection.Execute("PRAGMA foreign_keys = ON")
+    Database_Reopen = True
+    Exit Function
+Database_Reopen_Err:
+    If LogFailure Then Call LogDatabaseError("Database Error: " & Err.Number & " - " & Err.Description & " - Database_Reopen")
+    Database_Reopen = False
+End Function
+
+' See DatabaseStrict.
+Public Sub SetDatabaseStrict(ByVal Enabled As Boolean)
+    DatabaseStrict = Enabled
+End Sub
+
+' Call it FIRST in an error handler of a database call, before any reopen (reopening clears Connection.Errors).
+' Returns the ADO error plus every driver error (native code, SQL state, text) for the logs, and classifies it:
+'   unavailable: no usable connection, or ADO error 91 / 3704 / 3709.
+'   bad: a clear data error (constraint, syntax, datatype mismatch, missing table or column, foreign key), or a pure VB
+'        error (no driver error at all, e.g. a type mismatch building a parameter).
+'   busy: SQLite code 5 or 6, the texts "database is locked" / "database table is locked" / "database is busy", a
+'         transaction left open, the generic provider failure with no readable driver error, or a driver error that is
+'         not recognised (never discard on what cannot be read).
+' Connection.Errors is cleared before every command, so only the errors of the failed command are read.
+Public Function CaptureDatabaseError(ByRef Kind As e_DbErrorKind) As String
+    Dim errNumber      As Long
+    Dim errText        As String
+    Dim driverText     As String
+    Dim fullText       As String
+    Dim lowerText      As String
+    Dim sawDriverError As Boolean
+    Dim sawBusy        As Boolean
+    Dim unavailable    As Boolean
+    Dim j              As Long
+    Dim driverItem     As ADODB.Error
+    errNumber = Err.Number
+    errText = errNumber & " - " & Err.Description
+    On Error Resume Next
+    unavailable = (errNumber = ERR_OBJECT_NOT_SET) Or (errNumber = ERR_OBJECT_CLOSED) Or (errNumber = ERR_CONNECTION_CLOSED)
+    If Connection Is Nothing Then
+        unavailable = True
+    ElseIf Connection.State = adStateClosed Then
+        unavailable = True
+    Else
+        For j = 0 To Connection.Errors.Count - 1
+            Err.Clear
+            Set driverItem = Connection.Errors(j)
+            If Err.Number = 0 Then
+                sawDriverError = True
+                driverText = driverText & " | native=" & driverItem.NativeError & " state=" & driverItem.SQLState & " " & driverItem.Description
+                If driverItem.NativeError = SQLITE_BUSY Or driverItem.NativeError = SQLITE_LOCKED Then sawBusy = True
+            End If
+        Next j
+    End If
+    Err.Clear
+    fullText = errText & driverText
+    lowerText = LCase$(fullText)
+    If InStr(1, lowerText, "database is locked", vbBinaryCompare) > 0 Then sawBusy = True
+    If InStr(1, lowerText, "database table is locked", vbBinaryCompare) > 0 Then sawBusy = True
+    If InStr(1, lowerText, "database is busy", vbBinaryCompare) > 0 Then sawBusy = True
+    If InStr(1, lowerText, "within a transaction", vbBinaryCompare) > 0 Then sawBusy = True
+    If unavailable Then
+        Kind = eDbErrUnavailable
+    ElseIf IsClearDataError(lowerText) Then
+        Kind = eDbErrBad
+    ElseIf sawBusy Then
+        Kind = eDbErrBusy
+    ElseIf errNumber = ERR_GENERIC_PROVIDER And Not sawDriverError Then
+        Kind = eDbErrBusy
+    ElseIf Not sawDriverError Then
+        Kind = eDbErrBad
+    Else
+        Kind = eDbErrBusy
+    End If
+    CaptureDatabaseError = fullText
+End Function
+
+Private Function IsClearDataError(ByVal lowerText As String) As Boolean
+    IsClearDataError = (InStr(1, lowerText, "constraint", vbBinaryCompare) > 0) _
+                       Or (InStr(1, lowerText, "syntax error", vbBinaryCompare) > 0) _
+                       Or (InStr(1, lowerText, "datatype mismatch", vbBinaryCompare) > 0) _
+                       Or (InStr(1, lowerText, "no such table", vbBinaryCompare) > 0) _
+                       Or (InStr(1, lowerText, "no such column", vbBinaryCompare) > 0) _
+                       Or (InStr(1, lowerText, "has no column", vbBinaryCompare) > 0) _
+                       Or (InStr(1, lowerText, "foreign key", vbBinaryCompare) > 0) _
+                       Or (InStr(1, lowerText, "too many sql variables", vbBinaryCompare) > 0)
+End Function
 
 Public Sub Database_Close()
     On Error GoTo Database_Close_Err
@@ -94,13 +222,22 @@ Database_Close_Err:
 End Sub
 
 ' Blocking SQL text interface.
-' Uses the main synchronous Connection and does not return until ADO/provider finishes the call.
+' Runs on the main synchronous Connection (Set Command.ActiveConnection: it is the same connection an open
+' transaction lives on) and does not return until ADO/provider finishes the call.
+' The recordset is client-side (the connection uses adUseClient): it is fully fetched when Query returns, so another
+' Query can run while the caller still iterates it.
 ' Use for immediate-result flows (reads/lookups/load-time validations) where completion is required now.
 Public Function Query(ByVal Text As String, ParamArray Arguments() As Variant) As ADODB.Recordset
     On Error GoTo Query_Err
-    Dim Command  As New ADODB.Command
-    Dim Argument As Variant
-    Command.ActiveConnection = Connection
+    Dim Command        As New ADODB.Command
+    Dim Argument       As Variant
+    Dim queryStartTick As Long
+    ' Missing or closed connection: one throttled reopen attempt, no error log per call (strict mode lets it fail)
+    If Not EnsureDatabaseConnection() Then
+        DBError = "database unavailable"
+        If Not DatabaseStrict Then Exit Function
+    End If
+    Set Command.ActiveConnection = Connection
     Command.CommandText = Text
     Command.CommandType = adCmdText
     Command.Prepared = True
@@ -118,6 +255,9 @@ Public Function Query(ByVal Text As String, ParamArray Arguments() As Variant) A
     If frmMain.chkLogDbPerfomance.value = 1 Then
         Call GetElapsedTime
     End If
+    queryStartTick = GetTickCountRaw()
+QueryRetry:
+    Connection.Errors.Clear
     Set Query = Command.Execute()
     ' Statistics
     If frmMain.chkLogDbPerfomance.value = 1 Then
@@ -126,20 +266,51 @@ Public Function Query(ByVal Text As String, ParamArray Arguments() As Variant) A
     Exit Function
 Query_Err:
     Debug.Assert False
-    DBError = Err.Description
-    Call LogDatabaseError("Database Error: " & Err.Number & " - " & Err.Description & " - " & vbCrLf & Text)
+    Dim queryErrNumber      As Long
+    Dim queryErrDescription As String
+    Dim queryErrText        As String
+    Dim queryErrKind        As e_DbErrorKind
+    queryErrNumber = Err.Number
+    queryErrDescription = Err.Description
+    queryErrText = CaptureDatabaseError(queryErrKind)
+    ' Busy: run the same command again in place until QUERY_BUSY_RETRY_MS has passed, then fail as before
+    If queryErrKind = eDbErrBusy And Not DatabaseStrict Then
+        If TicksElapsed(queryStartTick, GetTickCountRaw()) < QUERY_BUSY_RETRY_MS Then
+            Call Sleep(QUERY_RETRY_SLEEP_MS)
+            Resume QueryRetry
+        End If
+    End If
+    DBError = queryErrText
+    Call LogDatabaseError("Database Error: " & queryErrText & " - " & vbCrLf & Text)
+    If DatabaseStrict Then Err.Raise queryErrNumber, "modDatabase.Query", queryErrDescription
 End Function
 
-' Non-blocking SQL text interface for write-style persistence paths.
-' Uses Command.Execute(, , adAsyncExecute) over Connection_async(Current_async) and rotates pool slots.
-' IMPORTANT: this is ADO/provider async execution, not a custom VB6 worker queue with completion tracking.
-' When Execute returns, SQL submission/setup has completed, but final DB completion is not guaranteed yet.
-' Performance timings around Execute mostly reflect dispatch cost, which helps avoid game-thread stalls.
+' SQL text interface for write-style persistence paths.
+' Runs synchronously on the main Connection: when it returns, the statement is complete (or failed).
+' During a character save (modCharacterSave) the statement is recorded in the batch instead of being run.
+' Errors are logged and swallowed (returns False), except while recording or in strict mode, where they are raised.
 Public Function Execute(ByVal Text As String, ParamArray Arguments() As Variant) As Boolean
     On Error GoTo Execute_Err
+    Dim recorded As Variant
     Dim Command  As New ADODB.Command
     Dim Argument As Variant
-    Command.ActiveConnection = Connection_async(Current_async)
+    ' Durante el guardado de un personaje la sentencia se anota y va en la transaccion (modCharacterSave)
+    If IsRecordingCharacterSave() Then
+        recorded = Arguments
+        Call RecordSaveStatement(Text, recorded)
+        Execute = True
+        Exit Function
+    End If
+    ' Database busy, failing or without connection: the write is queued with the saves (modCharacterSave) and runs there
+    ' in order. Strict mode (explicit transaction) runs it now and lets it fail.
+    If Not DatabaseStrict Then
+        If ShouldQueueServerWrite() Then
+            recorded = Arguments
+            Execute = QueueServerWrite(Text, recorded)
+            Exit Function
+        End If
+    End If
+    Set Command.ActiveConnection = Connection
     Command.CommandText = Text
     Command.CommandType = adCmdText
     Command.Prepared = True
@@ -153,26 +324,106 @@ Public Function Execute(ByVal Text As String, ParamArray Arguments() As Variant)
             Command.Parameters.Append CreateParameter(Argument, adParamInput)
         End If
     Next Argument
-    ' Statistics
     If frmMain.chkLogDbPerfomance.value = 1 Then
         Call GetElapsedTime
     End If
-    Call Command.Execute(, , adAsyncExecute)  ' @TODO: We want some operation to be async
-    Current_async = Current_async + 1
-    If Current_async = MAX_ASYNC Then
-        Current_async = 1
-    End If
-    ' Statistics
+    Connection.Errors.Clear
+    Call Command.Execute(, , adExecuteNoRecords)
     If frmMain.chkLogDbPerfomance.value = 1 Then
         Call LogPerformance("Execute: " & Text & vbNewLine & " - Tiempo transcurrido: " & Round(GetElapsedTime(), 1) & " ms" & vbNewLine)
     End If
-    Execute = (Err.Number = 0)
+    Execute = True
     Exit Function
 Execute_Err:
     Debug.Assert False
-    If (Err.Number <> 0) Then
-        Call LogDatabaseError("Database Error: " & Err.Number & " - " & Err.Description & " - " & vbCrLf & Text)
+    Dim executeErrNumber      As Long
+    Dim executeErrDescription As String
+    Dim executeErrText        As String
+    Dim executeErrKind        As e_DbErrorKind
+    Dim queuedArguments       As Variant
+    executeErrNumber = Err.Number
+    executeErrDescription = Err.Description
+    executeErrText = CaptureDatabaseError(executeErrKind)
+    If (executeErrNumber <> 0) Then
+        Call LogDatabaseError("Database Error: " & executeErrText & " - " & vbCrLf & Text)
     End If
+    ' A save with a missing part cannot be written: the error reaches whoever is building it.
+    ' Execute never opens a transaction itself, so a failure here leaves nothing open.
+    If IsRecordingCharacterSave() Or DatabaseStrict Then
+        If executeErrNumber = 0 Then executeErrNumber = ERR_STRICT_EXECUTE
+        Err.Raise executeErrNumber, "modDatabase.Execute", executeErrDescription
+    ElseIf executeErrKind <> eDbErrBad Then
+        ' Busy or unavailable: the write is not lost, it is queued and retried
+        queuedArguments = Arguments
+        Execute = QueueServerWrite(Text, queuedArguments)
+    End If
+End Function
+
+' Para modCharacterSave: sin manejo de errores a proposito, los recibe quien maneja la transaccion.
+Public Sub ExecuteControl(ByVal Text As String)
+    Connection.Errors.Clear
+    Call Connection.Execute(Text, , adCmdText + adExecuteNoRecords)
+End Sub
+
+Public Sub ExecuteRecorded(ByVal Text As String, ByRef Params() As Variant, ByVal ParamCount As Long)
+    Dim Command As New ADODB.Command
+    Dim i       As Long
+    Set Command.ActiveConnection = Connection
+    Command.CommandText = Text
+    Command.CommandType = adCmdText
+    Command.Prepared = True
+    For i = 0 To ParamCount - 1
+        Command.Parameters.Append CreateParameter(Params(i), adParamInput)
+    Next i
+    Connection.Errors.Clear
+    Call Command.Execute(, , adExecuteNoRecords)
+End Sub
+
+' Write on the rows of one character (relative values, or rows its save batch rewrites).
+' If the character has a pending save batch, the statement is appended to it so it runs AFTER the batch.
+' Otherwise it runs now, like Execute.
+Public Function ExecuteForCharacter(ByVal CharId As Long, ByVal Text As String, ParamArray Arguments() As Variant) As Boolean
+    On Error GoTo ExecuteForCharacter_Err
+    Dim argumentList As Variant
+    argumentList = Arguments
+    If CharId > 0 And Not IsRecordingCharacterSave() Then
+        If AppendToPendingSave(CharId, Text, argumentList) Then
+            ExecuteForCharacter = True
+            Exit Function
+        End If
+    End If
+    ExecuteForCharacter = Execute(Text, argumentList)
+    Exit Function
+ExecuteForCharacter_Err:
+    Call LogDatabaseError("Error in ExecuteForCharacter. char_id=" & CharId & ". " & Err.Number & " - " & Err.Description)
+End Function
+
+' Same as ExecuteForCharacter for callers that only know the character name. The id is looked up only when
+' some save is pending, so the normal case costs nothing extra.
+Public Function ExecuteForCharacterName(ByVal CharName As String, ByVal Text As String, ParamArray Arguments() As Variant) As Boolean
+    On Error GoTo ExecuteForCharacterName_Err
+    Dim argumentList As Variant
+    Dim CharId       As Long
+    Dim RS           As ADODB.Recordset
+    argumentList = Arguments
+    If HasAnyPendingSave() And Not IsRecordingCharacterSave() Then
+        Set RS = Query("SELECT id FROM user WHERE UPPER(name) = ? AND deleted = 0;", UCase$(CharName))
+        If RS Is Nothing Then
+            Call LogDatabaseError("ExecuteForCharacterName: the character id lookup failed, the write is not ordered after the character's pending save. UserName: " & CharName)
+        ElseIf Not RS.EOF Then
+            CharId = CLng(RS!Id)
+        End If
+        If CharId > 0 Then
+            If AppendToPendingSave(CharId, Text, argumentList) Then
+                ExecuteForCharacterName = True
+                Exit Function
+            End If
+        End If
+    End If
+    ExecuteForCharacterName = Execute(Text, argumentList)
+    Exit Function
+ExecuteForCharacterName_Err:
+    Call LogDatabaseError("Error in ExecuteForCharacterName. UserName: " & CharName & ". " & Err.Number & " - " & Err.Description)
 End Function
 
 
@@ -210,41 +461,7 @@ PreparePreparedCommandsErr:
 End Sub
 
 Public Function ExecutePreparedBankSave(ByRef Params() As Variant) As Boolean
-    On Error GoTo ExecutePreparedBankSaveErr
-
-    If Not BankSaveCmdInit Then
-        ExecutePreparedBankSave = Execute(QUERY_SAVE_BANCOINV, Params)
-        Exit Function
-    End If
-
-    Dim connIdx As Byte
-    Dim i       As Long
-    Dim cmd     As ADODB.Command
-
-    connIdx = Current_async
-    Set cmd = BankSaveCmd(connIdx)
-
-    If cmd.ActiveConnection Is Nothing Then
-        Set cmd.ActiveConnection = Connection_async(connIdx)
-    End If
-
-    For i = 0 To UBound(Params)
-        cmd.Parameters(i).Value = Params(i)
-    Next i
-
-    Call cmd.Execute(, , adAsyncExecute)
-
-    Current_async = Current_async + 1
-    If Current_async = MAX_ASYNC Then
-        Current_async = 1
-    End If
-
-    ExecutePreparedBankSave = True
-    Exit Function
-
-ExecutePreparedBankSaveErr:
-    ExecutePreparedBankSave = False
-    Call LogDatabaseError("Database Error: " & Err.Number & " - " & Err.Description & " - ExecutePreparedBankSave")
+    ExecutePreparedBankSave = Execute(QUERY_SAVE_BANCOINV, Params)
 End Function
 
 ' Blocking stored-procedure interface.
@@ -254,7 +471,7 @@ Public Function Invoke(ByVal Procedure As String, ParamArray Arguments() As Vari
     Dim Command  As New ADODB.Command
     Dim Argument As Variant
     Dim Affected As Long
-    Command.ActiveConnection = Connection
+    Set Command.ActiveConnection = Connection
     Command.CommandText = Procedure
     Command.CommandType = adCmdStoredProc
     Command.Prepared = True
@@ -363,7 +580,11 @@ End Function
 
 Public Sub SetDBValue(Tabla As String, ColumnaSet As String, ByVal ValueSet As Variant, ColumnaTest As String, ByVal ValueTest As Variant)
     On Error GoTo ErrorHandler
-    Call Execute("UPDATE " & Tabla & " SET " & ColumnaSet & " = ? WHERE " & ColumnaTest & " = ?;", ValueSet, ValueTest)
+    If LCase$(Tabla) = "user" And LCase$(ColumnaTest) = "id" Then
+        Call ExecuteForCharacter(CLng(ValueTest), "UPDATE " & Tabla & " SET " & ColumnaSet & " = ? WHERE " & ColumnaTest & " = ?;", ValueSet, ValueTest)
+    Else
+        Call Execute("UPDATE " & Tabla & " SET " & ColumnaSet & " = ? WHERE " & ColumnaTest & " = ?;", ValueSet, ValueTest)
+    End If
     Exit Sub
 ErrorHandler:
     Call LogDatabaseError("Error en SetDBValue: UPDATE " & Tabla & " SET " & ColumnaSet & " = " & ValueSet & " WHERE " & ColumnaTest & " = " & ValueTest & ";" & ". " & _
@@ -372,7 +593,7 @@ End Sub
 
 Private Sub SetUserValue(CharName As String, Columna As String, value As Variant)
     On Error GoTo SetUserValue_Err
-    Call Execute("UPDATE user SET " & Columna & " = ? WHERE UPPER(name) = ? AND deleted = 0;", value, UCase$(CharName))
+    Call ExecuteForCharacterName(CharName, "UPDATE user SET " & Columna & " = ? WHERE UPPER(name) = ? AND deleted = 0;", value, UCase$(CharName))
     Exit Sub
 SetUserValue_Err:
     Call TraceError(Err.Number, Err.Description, "modDatabase.SetUserValue", Erl)
@@ -492,7 +713,7 @@ End Sub
 
 Public Sub SaveUserSkillDatabase(username As String, ByVal Skill As Integer, ByVal value As Integer)
     On Error GoTo SaveUserSkillDatabase_Err
-    Call Execute("UPDATE skillpoints SET value = ? WHERE number = ? AND user_id = (SELECT id FROM user WHERE UPPER(name) = ? AND deleted = 0)", value, Skill, UCase$(username))
+    Call ExecuteForCharacterName(username, "UPDATE skillpoints SET value = ? WHERE number = ? AND user_id = (SELECT id FROM user WHERE UPPER(name) = ? AND deleted = 0)", value, Skill, UCase$(username))
     Exit Sub
 SaveUserSkillDatabase_Err:
     Call TraceError(Err.Number, Err.Description, "modDatabase.SaveUserSkillDatabase", Erl)
@@ -517,7 +738,7 @@ End Sub
 
 Public Sub SaveWarnDatabase(username As String, Reason As String, WarnedBy As String)
     On Error GoTo ErrorHandler
-    Call Execute("UPDATE user SET warnings = warnings + 1 WHERE UPPER(name) = ? AND deleted = 0;", UCase$(username))
+    Call ExecuteForCharacterName(username, "UPDATE user SET warnings = warnings + 1 WHERE UPPER(name) = ? AND deleted = 0;", UCase$(username))
     Call SavePenaDatabase(username, "Advertencia de: " & WarnedBy & " debido a " & Reason)
     Exit Sub
 ErrorHandler:
@@ -537,7 +758,7 @@ End Sub
 
 Public Sub SilenciarUserDatabase(username As String, ByVal Tiempo As Integer)
     On Error GoTo ErrorHandler
-    Call Execute("UPDATE user SET is_silenced = 1, silence_minutes_left = ?, silence_elapsed_seconds = 0 WHERE UPPER(name) = ? AND deleted = 0;", Tiempo, UCase$(username))
+    Call ExecuteForCharacterName(username, "UPDATE user SET is_silenced = 1, silence_minutes_left = ?, silence_elapsed_seconds = 0 WHERE UPPER(name) = ? AND deleted = 0;", Tiempo, UCase$(username))
     Exit Sub
 ErrorHandler:
     Call LogDatabaseError("Error in SilenciarUserDatabase: " & username & ". " & Err.Number & " - " & Err.Description)
@@ -569,7 +790,7 @@ End Sub
 
 Public Sub EcharConsejoDatabase(username As String, ByVal newStatus As Integer)
     On Error GoTo EcharConsejoDatabase_Err
-    Call Execute("UPDATE user SET status = ? WHERE UPPER(name) = ? AND deleted = 0;", _
+    Call ExecuteForCharacterName(username, "UPDATE user SET status = ? WHERE UPPER(name) = ? AND deleted = 0;", _
         newStatus, UCase$(username))
     Exit Sub
 EcharConsejoDatabase_Err:
@@ -578,7 +799,7 @@ End Sub
 
 Public Sub EcharLegionDatabase(username As String)
     On Error GoTo EcharLegionDatabase_Err
-    Call Execute("UPDATE user SET status = ?, reenlistadas = ?,faction_score = ? WHERE UPPER(name) = ? AND deleted = 0;", e_Facciones.Criminal, MAX_FACTION_ENLISTMENTS + 1, 0, UCase$(username))
+    Call ExecuteForCharacterName(username, "UPDATE user SET status = ?, reenlistadas = ?,faction_score = ? WHERE UPPER(name) = ? AND deleted = 0;", e_Facciones.Criminal, MAX_FACTION_ENLISTMENTS + 1, 0, UCase$(username))
     Exit Sub
 EcharLegionDatabase_Err:
     Call TraceError(Err.Number, Err.Description, "modDatabase.EcharLegionDatabase", Erl)
@@ -586,7 +807,7 @@ End Sub
 
 Public Sub EcharArmadaDatabase(username As String)
     On Error GoTo EcharArmadaDatabase_Err
-    Call Execute("UPDATE user SET status = ?, reenlistadas = ?,faction_score = ? WHERE UPPER(name) = ? AND deleted = 0;", e_Facciones.Ciudadano, MAX_FACTION_ENLISTMENTS + 1, 0, UCase$(username))
+    Call ExecuteForCharacterName(username, "UPDATE user SET status = ?, reenlistadas = ?,faction_score = ? WHERE UPPER(name) = ? AND deleted = 0;", e_Facciones.Ciudadano, MAX_FACTION_ENLISTMENTS + 1, 0, UCase$(username))
     Exit Sub
 EcharArmadaDatabase_Err:
     Call TraceError(Err.Number, Err.Description, "modDatabase.EcharArmadaDatabase", Erl)
@@ -830,7 +1051,7 @@ End Function
 
 Public Function SetPositionDatabase(username As String, ByVal Map As Integer, ByVal x As Integer, ByVal y As Integer) As Boolean
     On Error GoTo ErrorHandler
-    SetPositionDatabase = Execute("UPDATE user SET pos_map = ?, pos_x = ?, pos_y = ? WHERE UPPER(name) = ? AND deleted = 0;", Map, x, y, UCase$(username))
+    SetPositionDatabase = ExecuteForCharacterName(username, "UPDATE user SET pos_map = ?, pos_x = ?, pos_y = ? WHERE UPPER(name) = ? AND deleted = 0;", Map, x, y, UCase$(username))
     Exit Function
 ErrorHandler:
     Call LogDatabaseError("Error in SetPositionDatabase. UserName: " & username & ". " & Err.Number & " - " & Err.Description)
@@ -846,7 +1067,7 @@ End Function
 
 Public Function AddOroBancoDatabase(username As String, ByVal OroGanado As Long) As Boolean
     On Error GoTo ErrorHandler
-    AddOroBancoDatabase = Execute("UPDATE user SET bank_gold = bank_gold + ? WHERE UPPER(name) = ? AND deleted = 0;", OroGanado, UCase$(username))
+    AddOroBancoDatabase = ExecuteForCharacterName(username, "UPDATE user SET bank_gold = bank_gold + ? WHERE UPPER(name) = ? AND deleted = 0;", OroGanado, UCase$(username))
     Exit Function
 ErrorHandler:
     Call LogDatabaseError("Error in AddOroBancoDatabase. UserName: " & username & ". " & Err.Number & " - " & Err.Description)
@@ -861,7 +1082,7 @@ SanitizeNullValue_Err:
 End Function
 
 Public Sub SetMessageInfoDatabase(ByVal name As String, ByVal Message As String)
-    Call Execute("update user set message_info = concat(message_info, ?) where upper(name) = ? and deleted = 0;", Message, UCase$(name))
+    Call ExecuteForCharacterName(name, "update user set message_info = concat(message_info, ?) where upper(name) = ? and deleted = 0;", Message, UCase$(name))
 End Sub
 
 Public Sub ChangeNameDatabase(ByVal CurName As String, ByVal NewName As String)
