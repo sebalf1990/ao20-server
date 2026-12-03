@@ -780,6 +780,14 @@ Command4_Click_Err:
     Call TraceError(Err.Number, Err.Description, "frmMain.CerrarYForzarActualizar", Erl)
 End Sub
 
+Private Sub Evento_Timer()
+    On Error GoTo Evento_Timer_Err
+    Call EventoTickMinuto
+    Exit Sub
+Evento_Timer_Err:
+    Call TraceError(Err.Number, Err.Description, "frmMain.Evento_Timer", Erl)
+End Sub
+
 Private Sub Invasion_Timer()
     On Error GoTo Handler
     Dim i As Integer

@@ -2809,6 +2809,7 @@ Sub LoadMainConfigFile()
     Call SetLogLevel(ParseLogLevel(CStr(SvrConfig.GetValue("LogLevel"))))
     Call SvrConfig.LoadAISettings(IniPath & "configia.ini")
     Call CargarEventos
+    Call EventoReaplicarTrasRecarga
     Call CargarInfoRetos
     Call CargarInfoEventos
     Call CargarMapasEspeciales
