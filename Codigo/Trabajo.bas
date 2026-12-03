@@ -1998,7 +1998,8 @@ Public Sub DoMontar(ByVal UserIndex As Integer, ByRef Montura As t_ObjData, ByVa
             Exit Sub
         End If
         If .flags.Montado = 0 And (MapData(.pos.x, .pos.y, .pos.Map).trigger > e_Trigger.PESCAINVALIDA) _
-           And MapData(.pos.x, .pos.y, .pos.Map).trigger <> e_Trigger.ONLY_PATREON_TILE Then
+           And MapData(.pos.x, .pos.y, .pos.Map).trigger <> e_Trigger.ONLY_PATREON_TILE _
+           And MapData(.pos.x, .pos.y, .pos.Map).trigger <> e_Trigger.VALIDOPUENTE Then
             ' Msg653=No podés montar aquí.
             Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_MONTAR_AQUI, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub

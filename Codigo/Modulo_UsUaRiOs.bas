@@ -2449,7 +2449,8 @@ Sub WarpUserChar(ByVal UserIndex As Integer, ByVal Map As Integer, ByVal x As In
         If .NroMascotas > 0 Then Call WarpMascotas(UserIndex)
         If MapInfo(Map).zone = "DUNGEON" Or _
            (MapData(x, y, Map).trigger >= e_Trigger.PESCAINVALIDA And _
-            MapData(x, y, Map).trigger <> e_Trigger.ONLY_PATREON_TILE) Then
+            MapData(x, y, Map).trigger <> e_Trigger.ONLY_PATREON_TILE And _
+            MapData(x, y, Map).trigger <> e_Trigger.VALIDOPUENTE) Then
             If .flags.Montado > 0 Then
                 Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
             End If
