@@ -1485,6 +1485,7 @@ Sub ResetCd(ByRef User As t_User)
 End Sub
 
 Sub ResetUserAutomatedActions(ByRef UserIndex As Integer)
+    On Error GoTo ResetUserAutomatedActions_Err
     With UserList(UserIndex)
         .AutomatedAction.IsActive = False
         .AutomatedAction.skill = 0
@@ -1494,8 +1495,10 @@ Sub ResetUserAutomatedActions(ByRef UserIndex As Integer)
         'old legacy system to check people working
         .Counters.Trabajando = 0
     End With
+    Exit Sub
+ResetUserAutomatedActions_Err:
+    Call TraceError(Err.Number, Err.Description, "TCP.ResetUserAutomatedActions", Erl)
 End Sub
-
 
 Sub VaciarInventario(ByVal UserIndex As Integer)
     Dim i As Long

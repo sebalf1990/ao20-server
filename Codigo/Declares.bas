@@ -2880,6 +2880,7 @@ End Type
 Public Type t_UserFlags
     Nadando As Byte
     PescandoEspecial As Boolean
+    PescaEspecialStartTime As Long
     QuestOpenByObj As Boolean
     EnTorneo As Boolean
     stepToggle As Boolean

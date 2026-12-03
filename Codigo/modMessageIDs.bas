@@ -27,7 +27,6 @@ Attribute VB_Name = "modMessageIDs"
 '
 Option Explicit
     
-    
 Public Const MSG_NO_PARALYZED                                  As Integer = 1123
 Public Const MSG_ALREADY_HIDDEN                             As Integer = 1127
 Public Const MSG_NO_CANNOT_HIDE_MOUNTED                        As Integer = 704
@@ -1609,3 +1608,4 @@ Public Const MSG_CHARACTER_DELETED As Integer = 9095
 Public Const MSG_CHARACTER_DELETE_CANCELLED As Integer = 9096
 Public Const MSG_CANNOT_HEAL_HOSTILE_NPC As Integer = 2349
 Public Const MSG_SHIP_DROPPED_WARNING As Integer = 2392
+Public Const MSG_HAS_COMENZADO_A_PESCAR As Integer = 2370

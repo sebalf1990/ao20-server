@@ -8596,6 +8596,8 @@ Private Sub HandleRomperCania(ByVal UserIndex As Integer)
     Dim shouldBreak As Boolean
 
     With UserList(UserIndex)
+        .flags.PescandoEspecial = False
+        .Stats.NumObj_PezEspecial = 0
         obj.ObjIndex = .invent.EquippedWorkingToolObjIndex
         caniaOld = .invent.EquippedWorkingToolObjIndex
         obj.amount = 1
@@ -8934,7 +8936,12 @@ Public Function HandleStartAutomatedAction(ByVal UserIndex As Integer)
             End If
         Case Else
     End Select
+    Dim wasAlreadyFishing As Boolean
+    wasAlreadyFishing = UserList(UserIndex).AutomatedAction.IsActive And UserList(UserIndex).AutomatedAction.skill = e_Skill.Pescar
     Call StartAutomatedAction(x, y, skill, UserIndex)
+    If skill = e_Skill.Pescar And Not wasAlreadyFishing Then
+        Call WriteLocaleMsg(UserIndex, MSG_HAS_COMENZADO_A_PESCAR, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+    End If
     Exit Function
 HandleStartAutomatedAction_Err:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleStartAutomatedAction", Erl)

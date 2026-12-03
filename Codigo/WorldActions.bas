@@ -422,7 +422,7 @@ Private Sub HandleFishingDeliveryNpcInteraction(ByVal UserIndex As Integer, ByVa
     End If
     If PuntosTotales > 0 Then
         UserList(UserIndex).flags.pregunta = 5
-        Call WritePreguntaBox(UserIndex, MSG_TIENES_UN_TOTAL_DE_PUNTOS_Y_MONEDAS_DE_ORO_PARA_RECLAMAR_DESEAS_ACEPTAR, PuntosTotales & "¿" & PonerPuntos(OroTotal * 1.2)) 'Msg1593= Tienes un total de ¿1 puntos y ¿2 monedas de oro para reclamar, ¿Deseas aceptar?
+        Call WritePreguntaBox(UserIndex, MSG_TIENES_UN_TOTAL_DE_PUNTOS_Y_MONEDAS_DE_ORO_PARA_RECLAMAR_DESEAS_ACEPTAR, PuntosTotales & "¿" & PonerPuntos(CLng(oroTotal * SvrConfig.GetValue("SpecialFishGoldMultiplier"))))
     Else
         Dim charindexstr As Integer
         charindexstr = str$(NpcList(NpcIndex).Char.charindex)

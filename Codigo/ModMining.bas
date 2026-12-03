@@ -52,7 +52,7 @@ Public Sub MineMinerals(ByVal UserIndex As Integer)
             Else
                 MiObj.amount = RandomNumber(1, 2)
             End If
-            MiObj.amount = MiObj.amount * SvrConfig.GetValue("RecoleccionMult")
+            MiObj.Amount = MiObj.Amount * GetGatheringMultiplier()
             If MiObj.amount > MapData(.AutomatedAction.x, .AutomatedAction.y, .pos.Map).ObjInfo.amount Then
                 MiObj.amount = MapData(.AutomatedAction.x, .AutomatedAction.y, .pos.Map).ObjInfo.amount
                 'dont call to ResetUserAutomatedAction(UserIndex) because .Automated.x and .Automated.y are being used
