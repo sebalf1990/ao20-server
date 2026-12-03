@@ -270,6 +270,11 @@ Public Function LoadCharacterFromDB(ByVal UserIndex As Integer, Optional ByRef f
             failureReason = "Tu personaje está bloqueado porque su último guardado no se pudo completar. Contactá a un administrador."
             Exit Function
         End If
+        ' Bloqueo temporal puesto por la puerta de admin (bloquear_pj): no entra hasta que venza o se desbloquee
+        If IsCharacterAdminLocked(.id) Then
+            failureReason = "Tu personaje está bloqueado temporalmente por un administrador. Probá de nuevo en unos minutos."
+            Exit Function
+        End If
         ' Nunca cargar un personaje cuyo ultimo guardado todavia no termino
         If Not CharacterSaveFinished(.id) Then
             failureReason = "Tu personaje todavía se está guardando. Esperá unos segundos y volvé a intentar."

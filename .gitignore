@@ -65,3 +65,5 @@ build.done
 
 # Secreto del guardian antitrampas (E4): nunca versionar
 Guardian.secret.ini
+# Admin door (modAdminRequests): runtime request/response files
+/admin/
