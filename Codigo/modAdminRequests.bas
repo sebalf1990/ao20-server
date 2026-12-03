@@ -53,6 +53,12 @@ Private Const WORKING_EXT As String = ".working"
 Private Const MAX_PARSE_ATTEMPTS As Long = 3
 Private Const HEAVY_MIN_INTERVAL_MS As Long = 30000
 Private Const ALIASED_TOGGLE_NAME As String = "new_poison_system"
+Private Const MAX_REJECTED_FILES As Long = 200
+Private Const MAX_REJECTED_SCAN As Long = 1000
+
+' True only while the door runs a heavy action. The reload routines (FileIO.bas) check it in their error handlers:
+' with True they log instead of showing a MsgBox, which would freeze a headless server forever.
+Public AdminReloadEnCurso As Boolean
 
 Private m_LastPollTick As Long
 Private m_LastHeavyTick As Long
@@ -411,6 +417,7 @@ Private Sub RejectRequestFile(ByVal sourcePath As String, ByVal diskName As Stri
     target = rejectedFolder & "\" & Format$(Now, "yyyymmdd_hhnnss") & "_" & requestName
     If LenB(Dir$(target)) <> 0 Then Kill target
     Name sourcePath As target
+    Call TrimRejectedFolder(rejectedFolder)
     Exit Sub
 RejectRequestFile_Err:
     Call TraceError(Err.Number, Err.Description, "modAdminRequests.RejectRequestFile", Erl)
@@ -419,6 +426,42 @@ RejectRequestFile_Stuck:
     If AddSkipped(diskName) Then
         Call WriteAdminAudit("?", "?", vbNullString, "omitido:no_se_pudo_mover archivo=" & CleanText(diskName, 80))
     End If
+End Sub
+
+' Keeps the rejected folder bounded: deletes the oldest files (names start with yyyymmdd_hhnnss) beyond MAX_REJECTED_FILES.
+Private Sub TrimRejectedFolder(ByVal folderPath As String)
+    On Error GoTo TrimRejectedFolder_Err
+    Dim names() As String
+    Dim total As Long
+    Dim currentName As String
+    Dim i As Long
+    Dim j As Long
+    Dim swapName As String
+    ReDim names(0 To MAX_REJECTED_SCAN)
+    currentName = Dir$(folderPath & "\*")
+    Do While LenB(currentName) > 0
+        If total >= MAX_REJECTED_SCAN Then Exit Do
+        names(total) = currentName
+        total = total + 1
+        currentName = Dir$
+    Loop
+    If total <= MAX_REJECTED_FILES Then Exit Sub
+    For i = 1 To total - 1
+        swapName = names(i)
+        j = i - 1
+        Do While j >= 0
+            If StrComp(names(j), swapName, vbBinaryCompare) <= 0 Then Exit Do
+            names(j + 1) = names(j)
+            j = j - 1
+        Loop
+        names(j + 1) = swapName
+    Next i
+    For i = 0 To total - MAX_REJECTED_FILES - 1
+        Kill folderPath & "\" & names(i)
+    Next i
+    Exit Sub
+TrimRejectedFolder_Err:
+    Call TraceError(Err.Number, Err.Description, "modAdminRequests.TrimRejectedFolder", Erl)
 End Sub
 
 ''
@@ -579,6 +622,7 @@ Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionar
             Exit Function
         End If
         startTick = GetTickCountRaw()
+        AdminReloadEnCurso = True
     End If
     Select Case action
         Case "estado"
@@ -586,9 +630,17 @@ Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionar
         Case "listar_conectados"
             ExecuteAction = ActionListarConectados(data)
         Case "recargar_serverini"
-            ' frmMain.Command11_Click
+            ' frmMain.Command11_Click, but like the startup path: LoadPrivateKey only with PYMMO = 1 (its file does not
+            ' exist in this fork), and never call LoadSini without Server.ini (it shows a MsgBox and ends the process).
+            If Not FileExist(IniPath & "Server.ini", vbArchive) Then
+                ExecuteAction = "serverini_inexistente"
+                AdminReloadEnCurso = False
+                Exit Function
+            End If
             Call LoadSini
-            Call LoadPrivateKey
+            #If PYMMO = 1 Then
+                Call LoadPrivateKey
+            #End If
         Case "recargar_config"
             ' frmMain.Command12_Click
             Call LoadMainConfigFile
@@ -600,10 +652,17 @@ Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionar
             Call LoadIntervalos
             Call LoadPacketRatePolicy
         Case "recargar_npcs"
-            ' frmMain.Command9_Click
-            Call CargaNpcsDat(True)
+            ' frmMain.Command9_Click, but without updating the live NPCs: CargaNpcsDat(True) calls OpenNPC(slotIndex), which
+            ' expects a template number (pre-existing bug of the panel button), and would spawn ghost NPCs.
+            ' (False) reloads the templates and the spawn list only: live NPCs are untouched, new spawns use the new data.
+            Call CargaNpcsDat(False)
         Case "recargar_objetos"
             ' frmMain.Command8_Click
+            If Not FileExist(DatPath & "Obj.dat", vbArchive) Then
+                ExecuteAction = "dat_inexistente"
+                AdminReloadEnCurso = False
+                Exit Function
+            End If
             Call LoadOBJData
             Call LoadPesca
             Call LoadRecursosEspeciales
@@ -611,6 +670,11 @@ Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionar
             Call LoadRecompensasFaccion
         Case "recargar_hechizos"
             ' frmServidor.Command8_Click ("Actualizar hechizos")
+            If Not FileExist(DatPath & "Hechizos.dat", vbArchive) Then
+                ExecuteAction = "dat_inexistente"
+                AdminReloadEnCurso = False
+                Exit Function
+            End If
             Call CargarHechizos
         Case "recargar_admins"
             ' frmMain.Command7_Click
@@ -633,15 +697,24 @@ Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionar
         Case Else
             ExecuteAction = "accion_desconocida"
     End Select
+    AdminReloadEnCurso = False
     If isHeavy Then Call FinishHeavyAction(startTick, heavyMs, data)
     Exit Function
 ExecuteAction_Err:
+    AdminReloadEnCurso = False
     Call TraceError(Err.Number, Err.Description, "modAdminRequests.ExecuteAction(" & action & ")", Erl)
     ExecuteAction = "error_interno"
     If isHeavy Then Call FinishHeavyAction(startTick, heavyMs, data)
 End Function
 
 Private Function ActionEstado(ByRef data As String) As String
+    Dim npcIndex As Long
+    Dim activeNpcs As Long
+    For npcIndex = 1 To NumNPCs
+        If NpcList(npcIndex).flags.NPCActive Then activeNpcs = activeNpcs + 1
+    Next npcIndex
+    data = data & "num_npcs=" & NumNPCs & vbCrLf
+    data = data & "npcs_activos=" & activeNpcs & vbCrLf
     data = data & "online=" & NumUsers & vbCrLf
     data = data & "uptime_s=" & GetServerUptimeSeconds() & vbCrLf
     data = data & "uptime=" & FormatUptime() & vbCrLf

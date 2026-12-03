@@ -747,7 +747,12 @@ Public Sub CargarHechizos()
     Set Leer = Nothing
     Exit Sub
 ErrHandler:
-    MsgBox "Error cargando hechizos.dat " & Err.Number & ": " & Err.Description
+    If AdminReloadEnCurso Then
+        ' Admin door (headless): a MsgBox would freeze the server. Note the spells may be half-loaded.
+        Call TraceError(Err.Number, "Error cargando hechizos.dat: " & Err.Description, "FileIO.CargarHechizos", Erl)
+    Else
+        MsgBox "Error cargando hechizos.dat " & Err.Number & ": " & Err.Description
+    End If
 End Sub
 
 Public Sub LoadEffectOverTime()
@@ -1764,7 +1769,8 @@ ErrHandler:
     errDesc = Err.Description
     errMsg = "error cargando objetos " & errNum & ": " & errDesc & ". Error producido al cargar el objeto: " & Object
     Call LogError(errMsg)
-    MsgBox errMsg
+    ' Admin door (headless): the error is already logged above; a MsgBox would freeze the server.
+    If Not AdminReloadEnCurso Then MsgBox errMsg
     Err.Raise errNum, "FileIO.LoadOBJData", errDesc
 End Sub
 

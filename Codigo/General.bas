@@ -1623,8 +1623,10 @@ End Sub
 
 Sub GuardarUsuarios()
     On Error GoTo GuardarUsuarios_Err
+    Dim pauseSent As Boolean
     haciendoBK = True
     Call SendData(SendTarget.ToAll, 0, PrepareMessagePauseToggle())
+    pauseSent = True
     Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_SERVIDOR_GRABANDO_PERSONAJES, vbNullString, e_TextChannel.TEXTCHANNEL_SERVER_STAFF, e_FontTypeNames.FONTTYPE_SERVER)) 'Msg1657=Servidor » Grabando Personajes
     Dim i As Long
     For i = 1 To LastUser
@@ -1639,10 +1641,15 @@ Sub GuardarUsuarios()
     Next i
     Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_SERVIDOR_PERSONAJES_GRABADOS, vbNullString, e_TextChannel.TEXTCHANNEL_SERVER_STAFF, e_FontTypeNames.FONTTYPE_SERVER)) 'Msg1658=Servidor » Personajes Grabados
     Call SendData(SendTarget.ToAll, 0, PrepareMessagePauseToggle())
+    pauseSent = False
     haciendoBK = False
     Exit Sub
 GuardarUsuarios_Err:
     Call TraceError(Err.Number, Err.Description, "General.GuardarUsuarios", Erl)
+    ' Undo what the success path would have done: the clients stay paused and the NPC loop stays stopped otherwise.
+    On Error Resume Next
+    If pauseSent Then Call SendData(SendTarget.ToAll, 0, PrepareMessagePauseToggle())
+    haciendoBK = False
 End Sub
 
 Public Sub FreeNPCs()
