@@ -721,6 +721,9 @@ Sub Main()
         ' Reinicio/apagado seguro por archivo de solicitud (plan 09.001, Ola 1)
         Call MaybeRunSafeRestart
         Call PerformTimeLimitCheck(PerformanceTimer, "General MaybeRunSafeRestart")
+        ' Admin door: closed list of panel actions by request file (monitor stage E3)
+        Call MaybeRunAdminRequests
+        Call PerformTimeLimitCheck(PerformanceTimer, "General MaybeRunAdminRequests")
         Call RunAutomatedActions
         Call PerformTimeLimitCheck(PerformanceTimer, "General StartAutomatedAction")
         Call MaybeUpdateNpcAI(GlobalFrameTime)
