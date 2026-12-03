@@ -26,7 +26,13 @@ Option Explicit
 ' loop polls every ~1 s, one request per poll. The answer is admin\<id>.response (written as
 ' .response.tmp and renamed). Every request is audited in Logs\Auditoria\admin_YYYY-MM.log.
 ' No network port, no protocol change. Unknown actions are rejected and audited.
-' Locks (bloquear_pj) live in memory only: they expire by themselves and die with the process.
+' Locks (bloquear_pj) live in memory only: they expire by themselves (tick clock, wraparound safe)
+' and die with the process.
+' A request runs at most once: it is renamed to <id>.working before it executes. A .working that is
+' found at poll time is a leftover of a crash: it is answered ok=0 error=interrumpido and moved to
+' rechazados, never executed again. A file that cannot be renamed is skipped (logged once).
+' Heavy actions (reloads, guardar_usuarios) freeze the main loop like the panel buttons: at most one
+' every 30 s (error=muy_seguido espera_s=N); their duration is answered and audited as ms=.
 
 Private Const ADMIN_POLL_INTERVAL_MS As Long = 1000
 Private Const ADMIN_FOLDER As String = "\admin\"
@@ -43,11 +49,21 @@ Private Const MAX_USER_NAME_LEN As Long = 64
 Private Const MAX_LOCK_SECONDS As Long = 600
 Private Const MAX_AUDIT_PARAMS_LEN As Long = 200
 Private Const FEATURE_TOGGLE_FILE As String = "feature_toggle.ini"
+Private Const WORKING_EXT As String = ".working"
+Private Const MAX_PARSE_ATTEMPTS As Long = 3
+Private Const HEAVY_MIN_INTERVAL_MS As Long = 30000
+Private Const ALIASED_TOGGLE_NAME As String = "new_poison_system"
 
 Private m_LastPollTick As Long
-Private m_StuckFile As String
-' CStr(character id) -> expiry (Date)
+Private m_LastHeavyTick As Long
+Private m_HeavyRan As Boolean
+' File names (on disk) that are never touched again: could not be renamed or moved. Logged once.
+Private m_Skipped As Dictionary
+' request file name -> number of empty/unreadable reads so far
+Private m_ParseAttempts As Dictionary
+' CStr(character id) -> tick (GetTickCountRaw) when the lock was put, and its duration in ms
 Private m_Locks As Dictionary
+Private m_LockMs As Dictionary
 
 ''
 ' Polled from the main loop (General.bas). Cost with nothing to do: one Dir$ per second.
@@ -62,6 +78,15 @@ Public Sub MaybeRunAdminRequests()
     m_LastPollTick = nowRaw
 
     If Not EnsureFolder(App.Path & ADMIN_FOLDER) Then Exit Sub
+    Call EnsureState
+
+    ' A .working at poll time is a leftover of a crash (requests run synchronously inside this poll).
+    Dim workingFile As String
+    workingFile = NextWorkingFile()
+    If LenB(workingFile) > 0 Then
+        Call ProcessInterruptedFile(workingFile)
+        Exit Sub
+    End If
 
     Dim requestFile As String
     requestFile = NextRequestFile()
@@ -81,8 +106,8 @@ Public Function IsCharacterAdminLocked(ByVal UserId As Long) As Boolean
     Dim key As String
     key = CStr(UserId)
     If Not m_Locks.Exists(key) Then Exit Function
-    If Now >= CDate(m_Locks.Item(key)) Then
-        Call m_Locks.Remove(key)
+    If IsLockExpired(key) Then
+        Call RemoveLock(key)
         Exit Function
     End If
     IsCharacterAdminLocked = True
@@ -109,13 +134,32 @@ EnsureFolder_Err:
     EnsureFolder = False
 End Function
 
-' First *.request that is not the one we failed to remove last time.
+Private Sub EnsureState()
+    If m_Skipped Is Nothing Then
+        Set m_Skipped = New Dictionary
+        m_Skipped.CompareMode = TextCompare
+    End If
+    If m_ParseAttempts Is Nothing Then
+        Set m_ParseAttempts = New Dictionary
+        m_ParseAttempts.CompareMode = TextCompare
+    End If
+End Sub
+
+' True when the name was not in the skipped set yet (the caller logs only then).
+Private Function AddSkipped(ByVal diskName As String) As Boolean
+    Call EnsureState
+    If m_Skipped.Exists(diskName) Then Exit Function
+    Call m_Skipped.Add(diskName, True)
+    AddSkipped = True
+End Function
+
+' First *.request that is not in the skipped set.
 Private Function NextRequestFile() As String
     Dim candidate As String
     candidate = Dir$(App.Path & ADMIN_FOLDER & "*" & REQUEST_EXT)
     Do While LenB(candidate) > 0
         If LCase$(Right$(candidate, Len(REQUEST_EXT))) = REQUEST_EXT Then
-            If StrComp(candidate, m_StuckFile, vbTextCompare) <> 0 Then
+            If Not m_Skipped.Exists(candidate) Then
                 NextRequestFile = candidate
                 Exit Function
             End If
@@ -124,27 +168,110 @@ Private Function NextRequestFile() As String
     Loop
 End Function
 
+' First *.working (leftover of a crash) that is not in the skipped set.
+Private Function NextWorkingFile() As String
+    Dim candidate As String
+    candidate = Dir$(App.Path & ADMIN_FOLDER & "*" & WORKING_EXT)
+    Do While LenB(candidate) > 0
+        If LCase$(Right$(candidate, Len(WORKING_EXT))) = WORKING_EXT Then
+            If Not m_Skipped.Exists(candidate) Then
+                NextWorkingFile = candidate
+                Exit Function
+            End If
+        End If
+        candidate = Dir$()
+    Loop
+End Function
+
+' The request was claimed (renamed to .working) but the server died before finishing it: it may or
+' may not have run, so it is NEVER executed again. Answer ok=0 error=interrumpido and move it aside.
+Private Sub ProcessInterruptedFile(ByVal workingFile As String)
+    On Error GoTo ProcessInterruptedFile_Err
+    Dim workingPath As String
+    Dim interruptedId As String
+    Dim requestName As String
+    workingPath = App.Path & ADMIN_FOLDER & workingFile
+    interruptedId = Left$(workingFile, Len(workingFile) - Len(WORKING_EXT))
+    requestName = interruptedId & REQUEST_EXT
+    Call WriteAdminAudit("?", "?", vbNullString, "rechazado:interrumpido archivo=" & CleanText(requestName, 80))
+    If IsSafeToken(interruptedId, MAX_ID_LEN, False) Then
+        Call WriteResponse(interruptedId, "interrumpido", "?", vbNullString)
+    End If
+    Call RejectRequestFile(workingPath, workingFile, requestName)
+    Exit Sub
+ProcessInterruptedFile_Err:
+    Call TraceError(Err.Number, Err.Description, "modAdminRequests.ProcessInterruptedFile", Erl)
+    On Error Resume Next
+    Call AddSkipped(workingFile)
+End Sub
+
+Private Function ResponseExists(ByVal requestId As String) As Boolean
+    ResponseExists = (LenB(Dir$(App.Path & ADMIN_FOLDER & requestId & ".response")) <> 0)
+End Function
+
+' Renames <id>.request to <id>.working. If it cannot be renamed the action is NOT executed and the
+' file is skipped from now on (logged once).
+Private Function ClaimRequestFile(ByVal requestPath As String, ByVal workingPath As String, ByVal requestFile As String) As Boolean
+    On Error GoTo ClaimRequestFile_Err
+    Name requestPath As workingPath
+    ClaimRequestFile = True
+    Exit Function
+ClaimRequestFile_Err:
+    On Error Resume Next
+    If AddSkipped(requestFile) Then
+        Call WriteAdminAudit("?", "?", vbNullString, "omitido:no_se_pudo_reservar archivo=" & CleanText(requestFile, 80))
+    End If
+End Function
+
 Private Sub ProcessRequestFile(ByVal requestFile As String)
     On Error GoTo ProcessRequestFile_Err
 
     Dim requestPath As String
+    Dim workingPath As String
+    Dim workingFile As String
     Dim baseName As String
     Dim params As Dictionary
     Dim problem As String
     Dim who As String
     Dim action As String
     Dim answerId As String
+    Dim claimed As Boolean
+    Dim attempts As Long
 
     requestPath = App.Path & ADMIN_FOLDER & requestFile
     baseName = Left$(requestFile, Len(requestFile) - Len(REQUEST_EXT))
+    workingFile = baseName & WORKING_EXT
+    workingPath = App.Path & ADMIN_FOLDER & workingFile
     If IsSafeToken(baseName, MAX_ID_LEN, False) Then answerId = baseName
+
+    ' An answer that nobody collected yet is never overwritten: the request is refused (no answer).
+    If LenB(answerId) > 0 Then
+        If ResponseExists(answerId) Then
+            Call WriteAdminAudit("?", "?", vbNullString, "rechazado:respuesta_existente archivo=" & CleanText(requestFile, 80))
+            Call RejectRequestFile(requestPath, requestFile, requestFile)
+            Exit Sub
+        End If
+    End If
 
     Set params = New Dictionary
     params.CompareMode = TextCompare
     problem = ParseRequestFile(requestPath, params)
 
+    ' Empty or unreadable: the writer may still be filling it. Look again on the next ticks.
+    If problem = "vacio" Or problem = "ilegible" Then
+        If m_ParseAttempts.Exists(requestFile) Then attempts = CLng(m_ParseAttempts.Item(requestFile))
+        attempts = attempts + 1
+        If attempts < MAX_PARSE_ATTEMPTS Then
+            m_ParseAttempts.Item(requestFile) = attempts
+            Exit Sub
+        End If
+    End If
+    If m_ParseAttempts.Exists(requestFile) Then Call m_ParseAttempts.Remove(requestFile)
+
     If LenB(problem) = 0 Then
-        If Not params.Exists("accion") Or Not params.Exists("id") Or Not params.Exists("quien") Then
+        If LenB(answerId) = 0 Then
+            problem = "id_invalido"
+        ElseIf Not params.Exists("accion") Or Not params.Exists("id") Or Not params.Exists("quien") Then
             problem = "faltan_campos"
         ElseIf StrComp(CStr(params.Item("id")), baseName, vbBinaryCompare) <> 0 Then
             problem = "id_no_coincide"
@@ -160,16 +287,21 @@ Private Sub ProcessRequestFile(ByVal requestFile As String)
         If LenB(answerId) > 0 Then
             Call WriteResponse(answerId, "pedido_malformado", "?", "detalle=" & problem & vbCrLf)
         End If
-        Call RejectRequestFile(requestPath, requestFile)
+        Call RejectRequestFile(requestPath, requestFile, requestFile)
         Exit Sub
     End If
 
     who = Left$(CStr(params.Item("quien")), MAX_WHO_LEN)
     action = LCase$(CStr(params.Item("accion")))
 
+    ' At most once: claim the request before running it. If the claim fails nothing is executed.
+    If Not ClaimRequestFile(requestPath, workingPath, requestFile) Then Exit Sub
+    claimed = True
+
     Dim data As String
     Dim errorCode As String
-    errorCode = ExecuteAction(action, params, data)
+    Dim heavyMs As Long
+    errorCode = ExecuteAction(action, params, data, heavyMs)
 
     Dim resultText As String
     If LenB(errorCode) = 0 Then
@@ -177,16 +309,24 @@ Private Sub ProcessRequestFile(ByVal requestFile As String)
     Else
         resultText = "error:" & errorCode
     End If
+    If heavyMs >= 0 Then resultText = resultText & " ms=" & heavyMs
     Call WriteAdminAudit(who, action, ParamsForAudit(params), resultText)
     Call WriteResponse(baseName, errorCode, action, data)
-    Call RemoveRequestFile(requestPath, requestFile)
+    Call RemoveWorkingFile(workingPath, workingFile, requestFile)
     Exit Sub
 ProcessRequestFile_Err:
     ' Never loop on a request: try to answer with an error and get rid of the file.
     Call TraceError(Err.Number, Err.Description, "modAdminRequests.ProcessRequestFile", Erl)
     On Error Resume Next
-    If LenB(answerId) > 0 Then Call WriteResponse(answerId, "error_interno", action, vbNullString)
-    Call RemoveRequestFile(requestPath, requestFile)
+    If LenB(who) = 0 Then who = "?"
+    If LenB(action) = 0 Then action = "?"
+    Call WriteAdminAudit(who, action, vbNullString, "error:error_interno")
+    If claimed Then
+        If LenB(answerId) > 0 Then Call WriteResponse(answerId, "error_interno", action, vbNullString)
+        Call RemoveWorkingFile(workingPath, workingFile, requestFile)
+    Else
+        Call RejectRequestFile(requestPath, requestFile, requestFile)
+    End If
 End Sub
 
 ' Returns "" when the file parsed, otherwise a short reason. Never raises.
@@ -251,34 +391,40 @@ ParseRequestFile_Err:
     Close #fnum
 End Function
 
-Private Sub RemoveRequestFile(ByVal requestPath As String, ByVal requestFile As String)
-    On Error GoTo RemoveRequestFile_Err
-    Kill requestPath
+Private Sub RemoveWorkingFile(ByVal workingPath As String, ByVal workingFile As String, ByVal requestFile As String)
+    On Error GoTo RemoveWorkingFile_Err
+    Kill workingPath
     Exit Sub
-RemoveRequestFile_Err:
-    ' Could not delete it (locked?): move it aside, and if that fails too skip it from now on.
-    Call RejectRequestFile(requestPath, requestFile)
+RemoveWorkingFile_Err:
+    ' Could not delete it (locked?): move it aside, and if that fails too skip it from now on
+    ' (a skipped .working is not taken for a crash leftover, so the real answer is not replaced).
+    Call RejectRequestFile(workingPath, workingFile, requestFile)
 End Sub
 
-Private Sub RejectRequestFile(ByVal requestPath As String, ByVal requestFile As String)
+' Moves sourcePath to rechazados\<date>_<requestName>. If that fails, diskName is skipped from now on.
+Private Sub RejectRequestFile(ByVal sourcePath As String, ByVal diskName As String, ByVal requestName As String)
     On Error GoTo RejectRequestFile_Err
     Dim rejectedFolder As String
+    Dim target As String
     rejectedFolder = App.Path & ADMIN_FOLDER & REJECTED_FOLDER_NAME
     If Not EnsureFolder(rejectedFolder) Then GoTo RejectRequestFile_Stuck
-    Dim target As String
-    target = rejectedFolder & "\" & Format$(Now, "yyyymmdd_hhnnss") & "_" & requestFile
+    target = rejectedFolder & "\" & Format$(Now, "yyyymmdd_hhnnss") & "_" & requestName
     If LenB(Dir$(target)) <> 0 Then Kill target
-    Name requestPath As target
+    Name sourcePath As target
     Exit Sub
 RejectRequestFile_Err:
+    Call TraceError(Err.Number, Err.Description, "modAdminRequests.RejectRequestFile", Erl)
 RejectRequestFile_Stuck:
     On Error Resume Next
-    m_StuckFile = requestFile
-    If Err.Number <> 0 Then Call TraceError(Err.Number, Err.Description, "modAdminRequests.RejectRequestFile", Erl)
+    If AddSkipped(diskName) Then
+        Call WriteAdminAudit("?", "?", vbNullString, "omitido:no_se_pudo_mover archivo=" & CleanText(diskName, 80))
+    End If
 End Sub
 
 ''
 ' Writes admin\<id>.response.tmp and renames it to .response. errorCode "" = ok.
+' An existing .response is never replaced (the caller has not collected it yet): the new answer is
+' dropped and audited.
 Private Sub WriteResponse(ByVal requestId As String, ByVal errorCode As String, ByVal action As String, ByVal data As String)
     On Error GoTo WriteResponse_Err
     Dim finalPath As String
@@ -286,6 +432,10 @@ Private Sub WriteResponse(ByVal requestId As String, ByVal errorCode As String, 
     Dim fnum As Integer
     finalPath = App.Path & ADMIN_FOLDER & requestId & ".response"
     tmpPath = finalPath & ".tmp"
+    If LenB(Dir$(finalPath)) <> 0 Then
+        Call WriteAdminAudit("?", action, vbNullString, "omitido:respuesta_existente id=" & CleanText(requestId, 80))
+        Exit Sub
+    End If
     fnum = FreeFile
     Open tmpPath For Output As #fnum
     Print #fnum, "ok=" & IIf(LenB(errorCode) = 0, "1", "0")
@@ -294,7 +444,6 @@ Private Sub WriteResponse(ByVal requestId As String, ByVal errorCode As String, 
     Print #fnum, "id=" & requestId
     Print #fnum, data;
     Close #fnum
-    If LenB(Dir$(finalPath)) <> 0 Then Kill finalPath
     Name tmpPath As finalPath
     Exit Sub
 WriteResponse_Err:
@@ -388,8 +537,49 @@ End Function
 ' Actions (closed list). Each one returns "" when it worked, otherwise an error code.
 ' ---------------------------------------------------------------------------------------------
 
-Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionary, ByRef data As String) As String
+Private Function IsHeavyAction(ByVal action As String) As Boolean
+    Select Case action
+        Case "recargar_serverini", "recargar_config", "recargar_balance", "recargar_intervalos", _
+             "recargar_npcs", "recargar_objetos", "recargar_hechizos", "recargar_admins", "guardar_usuarios"
+            IsHeavyAction = True
+    End Select
+End Function
+
+' Seconds still to wait before another heavy action may run, 0 when it may run now.
+Private Function HeavyWaitSeconds() As Long
+    If Not m_HeavyRan Then Exit Function
+    Dim elapsedMs As Double
+    elapsedMs = TicksElapsed(m_LastHeavyTick, GetTickCountRaw())
+    If elapsedMs >= HEAVY_MIN_INTERVAL_MS Then Exit Function
+    HeavyWaitSeconds = CLng(Int((HEAVY_MIN_INTERVAL_MS - elapsedMs) / 1000#)) + 1
+End Function
+
+Private Sub FinishHeavyAction(ByVal startTick As Long, ByRef heavyMs As Long, ByRef data As String)
+    Dim endTick As Long
+    endTick = GetTickCountRaw()
+    heavyMs = TicksElapsedLong(startTick, endTick)
+    m_LastHeavyTick = endTick
+    m_HeavyRan = True
+    data = data & "ms=" & heavyMs & vbCrLf
+End Sub
+
+' heavyMs: -1 for a light action (or a refused heavy one), otherwise how long the action froze the loop.
+Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionary, ByRef data As String, ByRef heavyMs As Long) As String
     On Error GoTo ExecuteAction_Err
+    Dim isHeavy As Boolean
+    Dim startTick As Long
+    Dim waitSeconds As Long
+    heavyMs = -1
+    isHeavy = IsHeavyAction(action)
+    If isHeavy Then
+        waitSeconds = HeavyWaitSeconds()
+        If waitSeconds > 0 Then
+            data = data & "espera_s=" & waitSeconds & vbCrLf
+            ExecuteAction = "muy_seguido"
+            Exit Function
+        End If
+        startTick = GetTickCountRaw()
+    End If
     Select Case action
         Case "estado"
             ExecuteAction = ActionEstado(data)
@@ -443,10 +633,12 @@ Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionar
         Case Else
             ExecuteAction = "accion_desconocida"
     End Select
+    If isHeavy Then Call FinishHeavyAction(startTick, heavyMs, data)
     Exit Function
 ExecuteAction_Err:
     Call TraceError(Err.Number, Err.Description, "modAdminRequests.ExecuteAction(" & action & ")", Erl)
     ExecuteAction = "error_interno"
+    If isHeavy Then Call FinishHeavyAction(startTick, heavyMs, data)
 End Function
 
 Private Function ActionEstado(ByRef data As String) As String
@@ -548,6 +740,11 @@ Private Function ActionToggle(ByRef params As Dictionary, ByRef data As String) 
         ActionToggle = "valor_invalido"
         Exit Function
     End If
+    ' IsFeatureEnabled redirects this name to another toggle: changing it here would have no effect.
+    If StrComp(toggleName, ALIASED_TOGGLE_NAME, vbTextCompare) = 0 Then
+        ActionToggle = "toggle_alias"
+        Exit Function
+    End If
 
     Dim iniReader As clsIniManager
     Dim sectionCount As Long
@@ -571,19 +768,37 @@ Private Function ActionToggle(ByRef params As Dictionary, ByRef data As String) 
     Call SetFeatureToggle(toggleName, (valueText = "1"))
     Call WriteVar(IniPath & FEATURE_TOGGLE_FILE, "TOGGLE" & foundSection, "value", valueText)
     data = data & "ahora=" & valueText & vbCrLf
-    data = data & "grabado=1" & vbCrLf
+    ' Read it back from the file: WriteVar does not tell whether it worked.
+    Dim verifyReader As clsIniManager
+    Set verifyReader = New clsIniManager
+    Call verifyReader.Initialize(IniPath & FEATURE_TOGGLE_FILE)
+    If Trim$(verifyReader.GetValue("TOGGLE" & foundSection, "value")) = valueText Then
+        data = data & "grabado=1" & vbCrLf
+    Else
+        data = data & "grabado=0" & vbCrLf
+        ActionToggle = "no_se_pudo_grabar"
+    End If
 End Function
 
 ' ---------------------------------------------------------------------------------------------
 ' Character locks (bloquear_pj / desbloquear_pj)
 ' ---------------------------------------------------------------------------------------------
 
+Private Function IsLockExpired(ByVal key As String) As Boolean
+    IsLockExpired = (TicksElapsed(CLng(m_Locks.Item(key)), GetTickCountRaw()) >= CDbl(m_LockMs.Item(key)))
+End Function
+
+Private Sub RemoveLock(ByVal key As String)
+    If m_Locks.Exists(key) Then Call m_Locks.Remove(key)
+    If m_LockMs.Exists(key) Then Call m_LockMs.Remove(key)
+End Sub
+
 Private Function CountActiveLocks() As Long
     If m_Locks Is Nothing Then Exit Function
     Dim key As Variant
     Dim expired As String
     For Each key In m_Locks.Keys
-        If Now >= CDate(m_Locks.Item(key)) Then
+        If IsLockExpired(CStr(key)) Then
             expired = expired & CStr(key) & ";"
         Else
             CountActiveLocks = CountActiveLocks + 1
@@ -594,20 +809,26 @@ Private Function CountActiveLocks() As Long
         Dim i As Long
         expiredKeys = Split(expired, ";")
         For i = 0 To UBound(expiredKeys)
-            If LenB(expiredKeys(i)) > 0 Then Call m_Locks.Remove(expiredKeys(i))
+            If LenB(expiredKeys(i)) > 0 Then Call RemoveLock(expiredKeys(i))
         Next i
     End If
+End Function
+
+' Digits only (no sign, no decimals, no exponent), 1..maxLen characters.
+Private Function IsDigitsOnly(ByVal text As String, ByVal maxLen As Long) As Boolean
+    If LenB(text) = 0 Or Len(text) > maxLen Then Exit Function
+    Dim i As Long
+    For i = 1 To Len(text)
+        If Mid$(text, i, 1) < "0" Or Mid$(text, i, 1) > "9" Then Exit Function
+    Next i
+    IsDigitsOnly = True
 End Function
 
 Private Function ParseCharacterId(ByRef params As Dictionary) As Long
     Dim idText As String
     idText = ParamText(params, "id_pj")
     If LenB(idText) = 0 Then idText = ParamText(params, "pj")
-    If LenB(idText) = 0 Or Len(idText) > 9 Then Exit Function
-    Dim i As Long
-    For i = 1 To Len(idText)
-        If Mid$(idText, i, 1) < "0" Or Mid$(idText, i, 1) > "9" Then Exit Function
-    Next i
+    If Not IsDigitsOnly(idText, 9) Then Exit Function
     ParseCharacterId = CLng(idText)
 End Function
 
@@ -638,22 +859,22 @@ Private Function ActionBloquearPj(ByRef params As Dictionary, ByRef data As Stri
         Exit Function
     End If
     secondsText = ParamText(params, "segundos")
-    If Not IsNumeric(secondsText) Then
+    If Not IsDigitsOnly(secondsText, 6) Then
         ActionBloquearPj = "segundos_invalido"
         Exit Function
     End If
-    If Len(secondsText) > 6 Then
-        ActionBloquearPj = "segundos_invalido"
-        Exit Function
-    End If
-    lockSeconds = CLng(val(secondsText))
+    lockSeconds = CLng(secondsText)
     If lockSeconds < 1 Or lockSeconds > MAX_LOCK_SECONDS Then
         ActionBloquearPj = "segundos_invalido"
         Exit Function
     End If
 
-    If m_Locks Is Nothing Then Set m_Locks = New Dictionary
-    m_Locks.Item(CStr(characterId)) = DateAdd("s", lockSeconds, Now)
+    If m_Locks Is Nothing Then
+        Set m_Locks = New Dictionary
+        Set m_LockMs = New Dictionary
+    End If
+    m_Locks.Item(CStr(characterId)) = GetTickCountRaw()
+    m_LockMs.Item(CStr(characterId)) = lockSeconds * 1000
 
     Dim onlineIndex As Long
     onlineIndex = FindOnlineByCharacterId(characterId)
@@ -687,7 +908,7 @@ Private Function ActionDesbloquearPj(ByRef params As Dictionary, ByRef data As S
         Exit Function
     End If
     If m_Locks.Exists(CStr(characterId)) Then
-        Call m_Locks.Remove(CStr(characterId))
+        Call RemoveLock(CStr(characterId))
         data = data & "tenia_bloqueo=1" & vbCrLf
     Else
         data = data & "tenia_bloqueo=0" & vbCrLf
