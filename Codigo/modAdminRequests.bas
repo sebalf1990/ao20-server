@@ -59,6 +59,9 @@ Private Const MAX_REJECTED_SCAN As Long = 1000
 ' True only while the door runs a heavy action. The reload routines (FileIO.bas) check it in their error handlers:
 ' with True they log instead of showing a MsgBox, which would freeze a headless server forever.
 Public AdminReloadEnCurso As Boolean
+' Set by a reload routine that swallows its own error (CargarHechizos) while AdminReloadEnCurso is True, so the door
+' answers recarga_fallida instead of ok for a half-loaded table.
+Public AdminReloadFallo As Boolean
 
 Private m_LastPollTick As Long
 Private m_LastHeavyTick As Long
@@ -675,7 +678,9 @@ Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionar
                 AdminReloadEnCurso = False
                 Exit Function
             End If
+            AdminReloadFallo = False
             Call CargarHechizos
+            If AdminReloadFallo Then ExecuteAction = "recarga_fallida"
         Case "recargar_admins"
             ' frmMain.Command7_Click
             Call loadAdministrativeUsers

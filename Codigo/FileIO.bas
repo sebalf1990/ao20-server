@@ -749,6 +749,7 @@ Public Sub CargarHechizos()
 ErrHandler:
     If AdminReloadEnCurso Then
         ' Admin door (headless): a MsgBox would freeze the server. Note the spells may be half-loaded.
+        AdminReloadFallo = True
         Call TraceError(Err.Number, "Error cargando hechizos.dat: " & Err.Description, "FileIO.CargarHechizos", Erl)
     Else
         MsgBox "Error cargando hechizos.dat " & Err.Number & ": " & Err.Description
