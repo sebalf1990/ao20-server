@@ -179,6 +179,7 @@ End Sub
 Private Sub AsignarItemInicial(ByVal UserIndex As Integer, ByRef NumItems As Integer, ByRef Item As t_InitialEquipItem)
     With UserList(UserIndex)
         .invent.Object(NumItems).ObjIndex = Item.ObjIndex
+        .invent.Object(NumItems).elementalTags = 0
         If Item.Equip = 1 Then
             .invent.Object(NumItems).Equipped = 0
             Call EquiparInvItem(UserIndex, NumItems)
@@ -929,16 +930,11 @@ ResetPacketRateData_Err:
 End Sub
 
 Sub ResetUserFlags(ByVal UserIndex As Integer)
-    '*************************************************
-    'Author: Unknown
-    'Last modified: 03/29/2006
-    'Resetea todos los valores generales y las stats
-    '03/15/2006 Maraxus - Uso de With para mayor performance y claridad.
-    '*************************************************
     On Error GoTo ResetUserFlags_Err
     With UserList(UserIndex).flags
         .LevelBackup = 0
         .Comerciando = False
+        .UsingBank = False
         .Ban = 0
         .Escondido = 0
         .DuracionEfecto = 0
@@ -1507,6 +1503,7 @@ Sub VaciarInventario(ByVal UserIndex As Integer)
             .invent.Object(i).amount = 0
             .invent.Object(i).Equipped = 0
             .invent.Object(i).ObjIndex = 0
+            .invent.Object(i).elementalTags = 0
         Next i
     End With
 End Sub

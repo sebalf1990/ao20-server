@@ -209,6 +209,7 @@ Public Sub FinComerciarUsu(ByVal UserIndex As Integer, Optional ByVal Invalido A
         .ComUsu.Objeto = 0
         .ComUsu.DestNick = vbNullString
         .flags.Comerciando = False
+        .flags.UsingBank = False
     End With
     Exit Sub
 FinComerciarUsu_Err:

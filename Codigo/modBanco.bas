@@ -27,12 +27,17 @@ Attribute VB_Name = "modBanco"
 '
 Option Explicit
 
+Public Const BANK_OPEN_MAX_DISTANCE      As Long = 6
+Public Const BANK_OPERATION_MAX_DISTANCE As Long = 10
+Public Const MAX_LONG_VALUE              As Long = 2147483647
+
 Sub IniciarDeposito(ByVal UserIndex As Integer)
     On Error GoTo ErrHandler
     If UserList(UserIndex).flags.Comerciando Then
         Exit Sub
     End If
     UserList(UserIndex).flags.Comerciando = True
+    UserList(UserIndex).flags.UsingBank = True
     Call MoveLockedItemsToBank(UserIndex)
     Call UpdateBanUserInv(True, UserIndex, 0, "IniciarDeposito")
     Call WriteBankInit(UserIndex)
@@ -180,6 +185,47 @@ IniciarBanco_Err:
     Call TraceError(Err.Number, Err.Description, "modBanco.IniciarBanco", Erl)
 End Sub
 
+Public Function IsBankOperationAllowed(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo IsBankOperationAllowed_Err
+    With UserList(UserIndex)
+        If .flags.Muerto = 1 Then
+            Call WriteLocaleMsg(UserIndex, MSG_MUERTO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+            Exit Function
+        End If
+        If Not .flags.Comerciando Or Not .flags.UsingBank Then Exit Function
+        If Not IsValidNpcRef(.flags.TargetNPC) Then
+            Call CloseUserBank(UserIndex)
+            Exit Function
+        End If
+        If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then
+            Call CloseUserBank(UserIndex)
+            Exit Function
+        End If
+        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > BANK_OPERATION_MAX_DISTANCE Then
+            Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Call CloseUserBank(UserIndex)
+            Exit Function
+        End If
+    End With
+    IsBankOperationAllowed = True
+    Exit Function
+IsBankOperationAllowed_Err:
+    Call TraceError(Err.Number, Err.Description, "modBanco.IsBankOperationAllowed", Erl)
+End Function
+
+Public Sub CloseUserBank(ByVal UserIndex As Integer)
+    On Error GoTo CloseUserBank_Err
+    With UserList(UserIndex)
+        If Not .flags.UsingBank Then Exit Sub
+        .flags.UsingBank = False
+        .flags.Comerciando = False
+        Call WriteBankEnd(UserIndex)
+    End With
+    Exit Sub
+CloseUserBank_Err:
+    Call TraceError(Err.Number, Err.Description, "modBanco.CloseUserBank", Erl)
+End Sub
+
 Sub SendBanObj(UserIndex As Integer, Slot As Byte, Object As t_UserOBJ)
     On Error GoTo SendBanObj_Err
     UserList(UserIndex).BancoInvent.Object(Slot) = Object
@@ -225,7 +271,7 @@ Sub UserRetiraItem(ByVal UserIndex As Integer, ByVal i As Integer, ByVal Cantida
     On Error GoTo ErrHandler
     Call VigiaFuente(UserIndex, "banco")  ' E2 vigia (modVigia)
     If Cantidad < 1 Then Exit Sub
-    'Call WriteUpdateUserStats(UserIndex)
+    If i < 1 Or i > MAX_BANCOINVENTORY_SLOTS Then Exit Sub
     If UserList(UserIndex).BancoInvent.Object(i).amount > 0 Then
         If Cantidad > UserList(UserIndex).BancoInvent.Object(i).amount Then Cantidad = UserList(UserIndex).BancoInvent.Object(i).amount
         'Agregamos el obj que compro al inventario
@@ -284,16 +330,17 @@ Function UserReciveObj(ByVal UserIndex As Integer, ByVal ObjIndex As Integer, By
                     Exit Function
                 End If
             Loop
-            UserList(UserIndex).invent.NroItems = UserList(UserIndex).invent.NroItems + 1
         End If
     End If
     If slotvalido Then
         Slot = slotdestino
-        UserList(UserIndex).invent.NroItems = UserList(UserIndex).invent.NroItems + 1
     End If
     'Mete el obj en el slot
     If UserList(UserIndex).invent.Object(Slot).amount + Cantidad <= GetMaxInvOBJ() Then
         'Menor que MAX_INV_OBJS
+        If UserList(UserIndex).invent.Object(Slot).ObjIndex = 0 Then
+            UserList(UserIndex).invent.NroItems = UserList(UserIndex).invent.NroItems + 1
+        End If
         UserList(UserIndex).invent.Object(Slot).ObjIndex = obji
         UserList(UserIndex).invent.Object(Slot).amount = UserList(UserIndex).invent.Object(Slot).amount + Cantidad
         UserList(UserIndex).invent.Object(Slot).ElementalTags = UserList(UserIndex).BancoInvent.Object(ObjIndex).ElementalTags
@@ -354,6 +401,7 @@ Function UserDejaObj(ByVal UserIndex As Integer, ByVal ObjIndex As Integer, ByVa
     If ObjIndex < 1 Or ObjIndex > UserList(UserIndex).CurrentInventorySlots Then Exit Function
     obji = UserList(UserIndex).invent.Object(ObjIndex).ObjIndex
     If obji < 1 Or obji > UBound(ObjData) Then Exit Function
+    If slotdestino < 0 Or slotdestino > MAX_BANCOINVENTORY_SLOTS Then Exit Function
     If ObjData(obji).Newbie = 1 Then
         ' Msg1141=No puedes comerciar objetos newbie.
         Call WriteLocaleMsg(UserIndex, MSG_NO_PUEDES_COMERCIAR_OBJETOS_NEWBIE, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja)
@@ -390,17 +438,18 @@ Function UserDejaObj(ByVal UserIndex As Integer, ByVal ObjIndex As Integer, ByVa
                     Exit Function
                 End If
             Loop
-            UserList(UserIndex).BancoInvent.NroItems = UserList(UserIndex).BancoInvent.NroItems + 1
         End If
     End If
     If slotvalido Then
         Slot = slotdestino
-        UserList(UserIndex).BancoInvent.NroItems = UserList(UserIndex).BancoInvent.NroItems + 1
     End If
     If Slot <= MAX_BANCOINVENTORY_SLOTS Then 'Slot valido
         'Mete el obj en el slot
         If UserList(UserIndex).BancoInvent.Object(Slot).amount + Cantidad <= GetMaxInvOBJ() Then
             'Menor que MAX_INV_OBJS
+            If UserList(UserIndex).BancoInvent.Object(Slot).ObjIndex = 0 Then
+                UserList(UserIndex).BancoInvent.NroItems = UserList(UserIndex).BancoInvent.NroItems + 1
+            End If
             UserList(UserIndex).BancoInvent.Object(Slot).ObjIndex = obji
             UserList(UserIndex).BancoInvent.Object(Slot).amount = UserList(UserIndex).BancoInvent.Object(Slot).amount + Cantidad
             UserList(UserIndex).BancoInvent.Object(Slot).ElementalTags = UserList(UserIndex).invent.Object(ObjIndex).ElementalTags

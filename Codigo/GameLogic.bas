@@ -1570,6 +1570,7 @@ Public Sub resetPj(ByVal UserIndex As Integer, Optional ByVal borrarHechizos As 
         Next i
         .invent.Object(slot_libre).ObjIndex = POCION_RESET
         .invent.Object(slot_libre).amount = 1
+        .invent.Object(slot_libre).elementalTags = 0
         'Valores Default de facciones al Activar nuevo usuario
         Call ResetFacciones(UserIndex)
         .Faccion.Status = 1

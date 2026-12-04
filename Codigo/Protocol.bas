@@ -2550,6 +2550,7 @@ Private Sub HandleCommerceEnd(ByVal UserIndex As Integer)
         End If
     End If
     UserList(UserIndex).flags.Comerciando = False
+    UserList(UserIndex).flags.UsingBank = False
     Call WriteCommerceEnd(UserIndex)
     Exit Sub
 HandleCommerceEnd_Err:
@@ -2585,6 +2586,7 @@ End Sub
 Private Sub HandleBankEnd(ByVal UserIndex As Integer)
     On Error GoTo HandleBankEnd_Err
     With UserList(UserIndex)
+        .flags.UsingBank = False
         If .flags.Comerciando Then
             .flags.Comerciando = False
             Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessagePlayWave("171", UserList(UserIndex).pos.x, UserList(UserIndex).pos.y))
@@ -3686,6 +3688,7 @@ Dim eSkinType                   As e_OBJType
             'Auto Fix errores de dateos en ítems.
             If .invent.Object(itemSlot).amount = 0 Then
                 .invent.Object(itemSlot).ObjIndex = 0
+                .invent.Object(itemSlot).elementalTags = 0
                 Call UpdateSingleItemInv(UserIndex, itemSlot, False)
                 Exit Sub
             End If
@@ -3912,15 +3915,7 @@ Private Sub HandleBankExtractItem(ByVal UserIndex As Integer)
         Slot = reader.ReadInt8()
         amount = reader.ReadInt16()
         slotdestino = reader.ReadInt8()
-        'Dead people can't commerce
-        If .flags.Muerto = 1 Then
-            Call WriteLocaleMsg(UserIndex, MSG_MUERTO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-            Exit Sub
-        End If
-        '¿El target es un NPC valido?
-        If Not IsValidNpcRef(.flags.TargetNPC) Then Exit Sub
-        '¿Es el banquero?
-        If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then Exit Sub
+        If Not IsBankOperationAllowed(UserIndex) Then Exit Sub
         'User retira el item del slot
         Call UserRetiraItem(UserIndex, Slot, amount, slotdestino)
     End With
@@ -3991,21 +3986,7 @@ Private Sub HandleBankDeposit(ByVal UserIndex As Integer)
         Slot = reader.ReadInt8()
         amount = reader.ReadInt16()
         slotdestino = reader.ReadInt8()
-        'Dead people can't commerce...
-        If .flags.Muerto = 1 Then
-            Call WriteLocaleMsg(UserIndex, MSG_MUERTO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-            Exit Sub
-        End If
-        'íEl target es un NPC valido?
-        If Not IsValidNpcRef(.flags.TargetNPC) Then Exit Sub
-        'íEl NPC puede comerciar?
-        If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then
-            Exit Sub
-        End If
-        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > 10 Then
-            Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
-            Exit Sub
-        End If
+        If Not IsBankOperationAllowed(UserIndex) Then Exit Sub
         'User deposita el item del slot rdata
         Call UserDepositaItem(UserIndex, Slot, amount, slotdestino)
     End With
@@ -5278,7 +5259,7 @@ Private Sub HandleBankStart(ByVal UserIndex As Integer)
         End If
         'Validate target NPC
         If IsValidNpcRef(.flags.TargetNPC) Then
-            If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > 6 Then
+            If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > BANK_OPEN_MAX_DISTANCE Then
                 Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
             End If
@@ -5535,11 +5516,11 @@ Private Sub HandleBankExtractGold(ByVal UserIndex As Integer)
             Exit Sub
         End If
         If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then Exit Sub
-        If Distancia(.pos, NpcList(.flags.TargetNPC.ArrayIndex).pos) > 10 Then
+        If Distancia(.pos, NpcList(.flags.TargetNPC.ArrayIndex).pos) > BANK_OPERATION_MAX_DISTANCE Then
             Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
-        If amount > 0 And amount <= .Stats.Banco Then
+        If Amount > 0 And Amount <= .Stats.Banco And .Stats.GLD <= MAX_LONG_VALUE - Amount Then
             .Stats.Banco = .Stats.Banco - amount
             .Stats.GLD = .Stats.GLD + amount
             Call WriteLocaleChatOverHead(UserIndex, MSG_TENES_MONEDAS_DE_ORO_EN_TU_CUENTA, .Stats.Banco, NpcList(.flags.TargetNPC.ArrayIndex).Char.charindex, vbWhite) ' Msg1418=Tenés ¬1 monedas de oro en tu cuenta.
@@ -5665,12 +5646,11 @@ Private Sub HandleBankDepositGold(ByVal UserIndex As Integer)
             Exit Sub
         End If
         If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then Exit Sub
-        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > 10 Then
+        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > BANK_OPERATION_MAX_DISTANCE Then
             Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
-        If amount > 0 And amount <= .Stats.GLD Then
-            'substract first in case there is overflow we don't dup gold
+        If Amount > 0 And Amount <= .Stats.GLD And .Stats.Banco <= MAX_LONG_VALUE - Amount Then
             .Stats.GLD = .Stats.GLD - amount
             .Stats.Banco = .Stats.Banco + amount
             Call WriteLocaleChatOverHead(UserIndex, MSG_TENES_MONEDAS_DE_ORO_EN_TU_CUENTA, .Stats.Banco, NpcList(.flags.TargetNPC.ArrayIndex).Char.charindex, vbWhite) ' Msg1418=Tenés ¬1 monedas de oro en tu cuenta.
@@ -6888,6 +6868,7 @@ Private Sub HandleMoveItem(ByVal UserIndex As Integer)
                     .invent.Object(SlotViejo).ObjIndex = 0
                     .invent.Object(SlotViejo).amount = 0
                     .invent.Object(SlotViejo).Equipped = 0
+                    .invent.Object(SlotViejo).elementalTags = 0
                     'Cambiamos si alguno es un anillo
                     If .invent.EquippedRingAccesorySlot = SlotViejo Then
                         .invent.EquippedRingAccesorySlot = SlotNuevo
@@ -7056,6 +7037,7 @@ Private Sub HandleBovedaMoveItem(ByVal UserIndex As Integer)
         Dim Equipado2 As Boolean
         Dim Equipado3 As Boolean
         If SlotViejo > MAX_BANCOINVENTORY_SLOTS Or SlotNuevo > MAX_BANCOINVENTORY_SLOTS Or SlotViejo <= 0 Or SlotNuevo <= 0 Then Exit Sub
+        If Not IsBankOperationAllowed(UserIndex) Then Exit Sub
         Objeto.ObjIndex = UserList(UserIndex).BancoInvent.Object(SlotViejo).ObjIndex
         Objeto.amount = UserList(UserIndex).BancoInvent.Object(SlotViejo).amount
         Objeto.ElementalTags = UserList(UserIndex).BancoInvent.Object(SlotViejo).ElementalTags
@@ -7069,7 +7051,6 @@ Private Sub HandleBovedaMoveItem(ByVal UserIndex As Integer)
         Call UpdateBanUserInv(False, UserIndex, SlotViejo, "HandleBovedaMoveItem - slot viejo")
         Call UpdateBanUserInv(False, UserIndex, SlotNuevo, "HandleBovedaMoveItem - slot nuevo")
     End With
-    Exit Sub
     Exit Sub
 ErrHandler:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleBovedaMoveItem", Erl)
@@ -8327,6 +8308,7 @@ Private Sub HandleAddItemCrafting(ByVal UserIndex As Integer)
         If .flags.Crafteando = 0 Then Exit Sub
         If InvSlot < 1 Or InvSlot > .CurrentInventorySlots Then Exit Sub
         If .invent.Object(InvSlot).ObjIndex = 0 Then Exit Sub
+        If .invent.Object(InvSlot).elementalTags <> 0 Then Exit Sub
         If CraftSlot < 1 Then
             For CraftSlot = 1 To MAX_SLOTS_CRAFTEO
                 If .CraftInventory(CraftSlot) = 0 Then
@@ -8376,7 +8358,9 @@ Private Sub HandleRemoveItemCrafting(ByVal UserIndex As Integer)
         ElseIf InvSlot <= .CurrentInventorySlots Then
             If .invent.Object(InvSlot).ObjIndex = 0 Then
                 .invent.Object(InvSlot).ObjIndex = .CraftInventory(CraftSlot)
-            ElseIf .invent.Object(InvSlot).ObjIndex <> .CraftInventory(CraftSlot) Then
+                .invent.Object(InvSlot).elementalTags = 0
+                .invent.NroItems = .invent.NroItems + 1
+            ElseIf .invent.Object(InvSlot).ObjIndex <> .CraftInventory(CraftSlot) Or .invent.Object(InvSlot).elementalTags <> 0 Then
                 Exit Sub
             End If
             .invent.Object(InvSlot).amount = .invent.Object(InvSlot).amount + 1
@@ -8412,6 +8396,7 @@ Private Sub HandleAddCatalyst(ByVal UserIndex As Integer)
         If .CraftCatalyst.ObjIndex <> 0 Then Exit Sub
         .CraftCatalyst.ObjIndex = .invent.Object(Slot).ObjIndex
         .CraftCatalyst.amount = .invent.Object(Slot).amount
+        .CraftCatalyst.elementalTags = .invent.Object(Slot).elementalTags
         Call QuitarUserInvItem(UserIndex, Slot, GetMaxInvOBJ())
         Call UpdateUserInv(False, UserIndex, Slot)
         If .CraftResult Is Nothing Then
@@ -8438,7 +8423,9 @@ Private Sub HandleRemoveCatalyst(ByVal UserIndex As Integer)
         ElseIf Slot <= .CurrentInventorySlots Then
             If .invent.Object(Slot).ObjIndex = 0 Then
                 .invent.Object(Slot).ObjIndex = .CraftCatalyst.ObjIndex
-            ElseIf .invent.Object(Slot).ObjIndex <> .CraftCatalyst.ObjIndex Then
+                .invent.Object(Slot).elementalTags = .CraftCatalyst.elementalTags
+                .invent.NroItems = .invent.NroItems + 1
+            ElseIf .invent.Object(Slot).ObjIndex <> .CraftCatalyst.ObjIndex Or .invent.Object(Slot).elementalTags <> .CraftCatalyst.elementalTags Then
                 Exit Sub
             End If
             .invent.Object(Slot).amount = .invent.Object(Slot).amount + .CraftCatalyst.amount
@@ -8446,6 +8433,7 @@ Private Sub HandleRemoveCatalyst(ByVal UserIndex As Integer)
         End If
         .CraftCatalyst.ObjIndex = 0
         .CraftCatalyst.amount = 0
+        .CraftCatalyst.elementalTags = 0
         If .CraftResult Is Nothing Then
             Call WriteCraftingCatalyst(UserIndex, 0, 0, 0)
         Else
@@ -8710,6 +8698,7 @@ Private Sub HandleDeleteItem(ByVal UserIndex As Integer)
                 .invent.Object(Slot).amount = 0
                 .invent.Object(Slot).Equipped = 0
                 .invent.Object(Slot).ObjIndex = 0
+                .invent.Object(Slot).elementalTags = 0
                 Call UpdateUserInv(False, UserIndex, Slot)
                 'Msg1287= Objeto eliminado correctamente.
                 Call WriteLocaleMsg(UserIndex, MSG_OBJETO_ELIMINADO_CORRECTAMENTE, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)

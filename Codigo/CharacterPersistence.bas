@@ -504,28 +504,40 @@ Private Sub SetupUserPets(ByRef User As t_User)
 End Sub
 
 Private Sub SetupUserBankInventory(ByRef User As t_User)
-    Dim RS      As ADODB.Recordset
-    Dim counter As Long
+    On Error GoTo SetupUserBankInventory_Err
+    Dim RS       As ADODB.Recordset
+    Dim counter  As Long
+    Dim dbSlot   As Long
+    Dim dbObjIdx As Long
     counter = 0
     Set RS = Query("SELECT number, item_id, amount, elemental_tags FROM bank_item WHERE user_id = ?;", User.Id)
     If Not RS Is Nothing Then
         While Not RS.EOF
-            With User.BancoInvent.Object(RS!Number)
-                .ObjIndex = RS!item_id
-                If .ObjIndex <> 0 Then
-                    If LenB(ObjData(.ObjIndex).name) > 0 Then
-                        counter = counter + 1
-                        .amount = RS!amount
-                        .ElementalTags = RS!elemental_tags
-                    Else
-                        .ObjIndex = 0
+            dbSlot = RS!Number
+            dbObjIdx = RS!item_id
+            If dbSlot >= 1 And dbSlot <= MAX_BANCOINVENTORY_SLOTS Then
+                With User.BancoInvent.Object(dbSlot)
+                    .ObjIndex = 0
+                    .Amount = 0
+                    .elementalTags = 0
+                    If dbObjIdx > 0 And dbObjIdx <= UBound(ObjData) Then
+                        If LenB(ObjData(dbObjIdx).Name) > 0 Then
+                            counter = counter + 1
+                            .ObjIndex = dbObjIdx
+                            .Amount = RS!Amount
+                            .elementalTags = RS!elemental_tags
+                        End If
                     End If
-                End If
-            End With
+                End With
+            End If
             RS.MoveNext
         Wend
         User.BancoInvent.NroItems = counter
+        Call RS.Close
     End If
+    Exit Sub
+SetupUserBankInventory_Err:
+    Call TraceError(Err.Number, Err.Description, "CharacterPersistence.SetupUserBankInventory", Erl)
 End Sub
 
 Private Sub SetupUserSkills(ByRef User As t_User)

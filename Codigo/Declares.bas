@@ -2934,6 +2934,7 @@ Public Type t_UserFlags
     Muerto As Byte '¿Esta muerto?
     Escondido As Byte '¿Esta escondido?
     Comerciando As Boolean '¿Esta comerciando?
+    UsingBank As Boolean '¿Tiene la bóveda abierta?
     UserLogged As Boolean '¿Esta online?
     FirstPacket As Boolean ' ¿El socket envió algun paquete válido?
     Meditando As Boolean

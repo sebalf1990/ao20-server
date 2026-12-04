@@ -358,6 +358,7 @@ Public Sub QuitarUserInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByV
             UserList(UserIndex).invent.NroItems = UserList(UserIndex).invent.NroItems - 1
             .ObjIndex = 0
             .amount = 0
+            .elementalTags = 0
         End If
         UserList(UserIndex).flags.ModificoInventario = True
     End With
@@ -1987,6 +1988,7 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                 .Stats.GLD = .Stats.GLD + .invent.Object(Slot).amount
                 .invent.Object(Slot).amount = 0
                 .invent.Object(Slot).ObjIndex = 0
+                .invent.Object(Slot).elementalTags = 0
                 .invent.NroItems = .invent.NroItems - 1
                 .flags.ModificoInventario = True
                 Call UpdateUserInv(False, UserIndex, Slot)
