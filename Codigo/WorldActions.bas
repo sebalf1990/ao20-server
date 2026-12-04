@@ -230,7 +230,7 @@ Private Function EnsureUserNotTrading(ByVal UserIndex As Integer) As Boolean
     EnsureUserNotTrading = True
 End Function
 
-Private Function EnsureNpcWithinDistance(ByVal UserIndex As Integer, ByVal NpcIndex As Integer, ByVal maxDistance As Integer, Optional ByVal tooFarMsgId As Long = MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, Optional ByVal fontType As e_FontTypeNames = e_FontTypeNames.FONTTYPE_INFO) As Boolean
+Public Function EnsureNpcWithinDistance(ByVal UserIndex As Integer, ByVal NpcIndex As Integer, ByVal maxDistance As Integer, Optional ByVal tooFarMsgId As Long = MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, Optional ByVal fontType As e_FontTypeNames = e_FontTypeNames.FONTTYPE_INFO) As Boolean
     If Distancia(NpcList(NpcIndex).pos, UserList(UserIndex).pos) > maxDistance Then
         Call WriteLocaleMsg(UserIndex, tooFarMsgId, e_TextChannel.TEXTCHANNEL_SYSTEM, fontType)
         Exit Function
@@ -486,11 +486,10 @@ Private Sub HandleNpcInteractionByType(ByVal UserIndex As Integer, ByVal NpcInde
                 End If
                 Call WriteShopInit(UserIndex)
             ElseIf NpcList(NpcIndex).npcType = e_NPCType.AO20ShopPjs Then
-                If UserList(UserIndex).flags.Muerto = 1 Then
-                    'Msg77=¡¡Estás muerto!!.
-                    Call WriteLocaleMsg(UserIndex, MSG_MUERTO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-                    Exit Sub
-                End If
+                If Not EnsureUserAliveForNpcInteraction(UserIndex, e_FontTypeNames.FONTTYPE_INFO) Then Exit Sub
+                If Not EnsureUserNotTrading(UserIndex) Then Exit Sub
+                'Msg2351= Estás demasiado lejos del mercader de personajes.
+                If Not EnsureNpcWithinDistance(UserIndex, NpcIndex, MAX_DISTANCE_SHOP_PJS, MSG_MAO_TOO_FAR_FROM_NPC, e_FontTypeNames.FONTTYPE_INFO) Then Exit Sub
                 Call WriteShopPjsInit(UserIndex)
             ElseIf NpcList(NpcIndex).npcType = e_NPCType.EventMaster Then
                 If Not EnsureUserAliveForNpcInteraction(UserIndex, e_FontTypeNames.FONTTYPE_INFO) Then Exit Sub

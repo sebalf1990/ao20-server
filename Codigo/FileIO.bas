@@ -2438,8 +2438,13 @@ Sub LoadSini()
     'Lee la version correcta del cliente
     ULTIMAVERSION = Lector.GetValue("INIT", "Version")
     MinimumPriceMao = val(Lector.GetValue("INIT", "MinimumPriceMao"))
+    MaximumPriceMao = val(Lector.GetValue("INIT", "MaximumPriceMao"))
     GoldPriceMao = val(Lector.GetValue("INIT", "GoldPriceMao"))
     MinimumLevelMao = val(Lector.GetValue("INIT", "MinimumLevelMao"))
+    If MinimumPriceMao <= 0 Then MinimumPriceMao = DEFAULT_MINIMUM_PRICE_MAO
+    If MaximumPriceMao <= MinimumPriceMao Then MaximumPriceMao = DEFAULT_MAXIMUM_PRICE_MAO
+    If GoldPriceMao <= 0 Then GoldPriceMao = DEFAULT_GOLD_PRICE_MAO
+    If MinimumLevelMao <= 0 Then MinimumLevelMao = DEFAULT_MINIMUM_LEVEL_MAO
     ServerSoloGMs = val(Lector.GetValue("init", "ServerSoloGMs"))
     DisconnectTimeout = val(Lector.GetValue("INIT", "DisconnectTimeout"))
     InstanceMapCount = val(Lector.GetValue("INIT", "InstanceMaps"))

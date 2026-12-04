@@ -4146,6 +4146,14 @@ Public haciendoBK                             As Boolean
 Public MinimumPriceMao                        As Long
 Public GoldPriceMao                           As Long
 Public MinimumLevelMao                        As Integer
+Public MaximumPriceMao                        As Long
+
+Public Const DEFAULT_MINIMUM_PRICE_MAO        As Long = 40000
+Public Const DEFAULT_MAXIMUM_PRICE_MAO        As Long = 9999999
+Public Const DEFAULT_GOLD_PRICE_MAO           As Long = 20000
+Public Const DEFAULT_MINIMUM_LEVEL_MAO        As Integer = 20
+Public Const MAX_DISTANCE_SHOP_PJS            As Integer = 3
+
 Public ServerSoloGMs                          As Integer
 Public EnTesting                              As Boolean
 Public PendingConnectionTimeout               As Long
