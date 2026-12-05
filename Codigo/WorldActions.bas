@@ -57,7 +57,7 @@ Public Function CanUseObject(ByVal UserIndex As Integer, ByVal ObjIndex As Integ
             CanUseObject = 6
             msg = "1982" ' Not for level {0} or higher
             Extra = CStr(Objeto.MaxLEV)
-        ElseIf Not FaccionPuedeUsarItem(UserIndex, ObjIndex) And JerarquiaPuedeUsarItem(UserIndex, ObjIndex) Then
+        ElseIf Not FaccionPuedeUsarItem(UserIndex, ObjIndex) Or Not JerarquiaPuedeUsarItem(UserIndex, ObjIndex) Then
             CanUseObject = 3
             msg = "416"  ' Faction doesn't allow it.
         ElseIf Not ClasePuedeUsarItem(UserIndex, ObjIndex) Then

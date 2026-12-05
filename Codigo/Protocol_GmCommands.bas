@@ -1763,7 +1763,7 @@ Public Sub HandleForgive(ByVal UserIndex As Integer)
             Call WriteLocaleChatOverHead(UserIndex, MSG_TU_ALMA_YA_ESTA_LIBRE_DE_PECADOS_HIJO_MIO, vbNullString, priest.Char.charindex, vbWhite) ' Msg1342=Tu alma ya esta libre de pecados hijo mio.
             Exit Sub
         End If
-        If .Faccion.Status = e_Facciones.Caos Or .Faccion.Status = e_Facciones.consejo Then
+        If .faccion.Status = e_Facciones.Caos Or .faccion.Status = e_Facciones.concilio Then
             Call WriteLocaleChatOverHead(UserIndex, MSG_DIOS_NO_TE_PERDONARA_MIENTRAS_SEAS_FIEL_AL_DEMONIO, vbNullString, priest.Char.charindex, vbWhite) ' Msg1343=¡¡Dios no te perdonará mientras seas fiel al Demonio!!
             Exit Sub
         End If

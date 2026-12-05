@@ -144,8 +144,8 @@ End Sub
 Public Sub ExpulsarFaccionReal(ByVal UserIndex As Integer)
     On Error GoTo ExpulsarFaccionReal_Err
     UserList(UserIndex).Faccion.Status = e_Facciones.Ciudadano
+    Call RemoveFromFactionGuild(UserIndex, e_ALINEACION_GUILD.ALINEACION_ARMADA)
     Call RefreshCharStatus(UserIndex)
-    Call PerderItemsFaccionarios(UserIndex)
     Call WriteLocaleMsg(UserIndex, MSG_EXPELLED_FROM_ROYAL_ARMY, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN_ARMADA, vbNullString) ' Msg1933=Has sido expulsado del Ejército Real.
     Exit Sub
 ExpulsarFaccionReal_Err:
@@ -155,12 +155,27 @@ End Sub
 Public Sub ExpulsarFaccionCaos(ByVal UserIndex As Integer)
     On Error GoTo ExpulsarFaccionCaos_Err
     UserList(UserIndex).Faccion.Status = e_Facciones.Criminal
+    Call RemoveFromFactionGuild(UserIndex, e_ALINEACION_GUILD.ALINEACION_CAOTICA)
     Call RefreshCharStatus(UserIndex)
-    Call PerderItemsFaccionarios(UserIndex)
     Call WriteLocaleMsg(UserIndex, MSG_EXPELLED_FROM_DARK_LEGION, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CRIMINAL_CAOS, vbNullString) ' Msg1934=Has sido expulsado de la Legión Oscura.
     Exit Sub
 ExpulsarFaccionCaos_Err:
     Call TraceError(Err.Number, Err.Description, "ModFacciones.ExpulsarFaccionCaos", Erl)
+End Sub
+
+Private Sub RemoveFromFactionGuild(ByVal UserIndex As Integer, ByVal FactionAlignment As e_ALINEACION_GUILD)
+    On Error GoTo RemoveFromFactionGuild_Err
+    With UserList(UserIndex)
+        If .GuildIndex <= 0 Then Exit Sub
+        If GuildAlignmentIndex(.GuildIndex) <> FactionAlignment Then Exit Sub
+        If PersonajeEsLeader(.Id) Then Exit Sub
+        If m_EcharMiembroDeClan(UserIndex, .Id) > 0 Then
+            Call WriteLocaleMsg(UserIndex, MSG_DEJADO_CLAN, e_TextChannel.TEXTCHANNEL_GUILD, e_FontTypeNames.FONTTYPE_GUILD)
+        End If
+    End With
+    Exit Sub
+RemoveFromFactionGuild_Err:
+    Call TraceError(Err.Number, Err.Description, "ModFacciones.RemoveFromFactionGuild", Erl)
 End Sub
 
 Public Function TituloReal(ByVal UserIndex As Integer) As Byte
@@ -280,9 +295,9 @@ End Function
 Private Function ProximoRango(ByVal UserIndex As Integer) As t_RangoFaccion
     On Error GoTo ProximoRango_Err
     With UserList(UserIndex)
-        If .Faccion.Status = e_Facciones.Armada Or .Faccion.Status = e_Facciones.consejo And .Faccion.RecompensasReal < MaxRangoFaccion Then
+        If (.faccion.Status = e_Facciones.Armada Or .faccion.Status = e_Facciones.consejo) And .faccion.RecompensasReal < MaxRangoFaccion Then
             ProximoRango = RangosFaccion(2 * .Faccion.RecompensasReal + 1)
-        ElseIf .Faccion.Status = e_Facciones.Caos Or .Faccion.Status = e_Facciones.concilio And .Faccion.RecompensasCaos < MaxRangoFaccion Then
+        ElseIf (.faccion.Status = e_Facciones.Caos Or .faccion.Status = e_Facciones.concilio) And .faccion.RecompensasCaos < MaxRangoFaccion Then
             ProximoRango = RangosFaccion(2 * .Faccion.RecompensasCaos + 2)
         Else ' No pertenece a ninguna faccion.
             ' No devuelve nada
@@ -290,7 +305,7 @@ Private Function ProximoRango(ByVal UserIndex As Integer) As t_RangoFaccion
     End With
     Exit Function
 ProximoRango_Err:
-    Call TraceError(Err.Number, Err.Description, "ModFacciones.TituloCaos", Erl)
+    Call TraceError(Err.Number, Err.Description, "ModFacciones.ProximoRango", Erl)
 End Function
 
 ' Rutina para dar las recompensas de faccion al usuario.
@@ -355,25 +370,6 @@ DarRecompensas_Err:
     Call TraceError(Err.Number, Err.Description, "ModFacciones.DarRecompensas", Erl)
 End Sub
 
-Private Sub PerderItemsFaccionarios(ByVal UserIndex As Integer)
-    On Error GoTo PerderItemsFaccionarios_Err
-    Dim i         As Byte
-    Dim ItemIndex As Integer
-    With UserList(UserIndex)
-        For i = 1 To .CurrentInventorySlots
-            ItemIndex = .invent.Object(i).ObjIndex
-            If ItemIndex > 0 Then
-                If ObjData(ItemIndex).Real = 1 Or ObjData(ItemIndex).Caos = 1 Then
-                    Call QuitarUserInvItem(UserIndex, i, GetMaxInvOBJ())
-                    Call UpdateUserInv(False, UserIndex, i)
-                End If
-            End If
-        Next i
-    End With
-    Exit Sub
-PerderItemsFaccionarios_Err:
-    Call TraceError(Err.Number, Err.Description, "ModFacciones.PerderItemsFaccionarios", Erl)
-End Sub
 Public Sub NotifyConnectionToFaction(ByVal UserIndex As Integer)
     On Error GoTo NotifyConnectionToFaction_Err
     With UserList(UserIndex)
@@ -458,7 +454,7 @@ GetRandomFactionMsgId_Err:
 End Function
 
 Public Function ForgiveUserFactionStats(ByVal UserIndex As Integer) As Boolean
-    On Error GoTo ResetFacciones_Err
+    On Error GoTo ForgiveUserFactionStats_Err
     ForgiveUserFactionStats = False
     With UserList(UserIndex).Faccion
         Select Case .Status
@@ -493,8 +489,8 @@ Public Function ForgiveUserFactionStats(ByVal UserIndex As Integer) As Boolean
         Call WriteLocaleMsg(UserIndex, MSG_YOU_HAVE_BEEN_PARDONED, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_INFOBOLD)
     End With
     Exit Function
-ResetFacciones_Err:
-    Call TraceError(Err.Number, Err.Description, "TCP.ResetFacciones", Erl)
+ForgiveUserFactionStats_Err:
+    Call TraceError(Err.Number, Err.Description, "ModFacciones.ForgiveUserFactionStats", Erl)
 End Function
 
 Private Function IsHighRank(ByRef faccion As t_Facciones) As Boolean

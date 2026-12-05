@@ -2534,12 +2534,9 @@ Sub VolverCriminal(ByVal UserIndex As Integer)
     On Error GoTo VolverCriminal_Err
     With UserList(UserIndex)
         If MapData(.pos.x, .pos.y, .pos.Map).trigger = 6 Then Exit Sub
-        If .flags.Privilegios And (e_PlayerType.User Or e_PlayerType.Consejero) Then
-            If .Faccion.Status = e_Facciones.Armada Then
-                '  NUNCA debería pasar, pero dejo un log por si las...
-                Call TraceError(111, "Un personaje de la Armada Real atacó un ciudadano.", "UsUaRiOs.VolverCriminal")
-                'Call ExpulsarFaccionReal(UserIndex)
-            End If
+        If .faccion.Status = e_Facciones.Armada Or .faccion.Status = e_Facciones.consejo Then
+            Call LogEjercitoReal(.Name & " fue expulsado por volverse criminal el " & Date & " siendo nivel " & .Stats.ELV)
+            Call ExpulsarFaccionReal(UserIndex)
         End If
         If .Faccion.Status = e_Facciones.Caos Or .Faccion.Status = e_Facciones.concilio Then Exit Sub
         If .Faccion.Status = e_Facciones.Ciudadano Then
@@ -2971,12 +2968,16 @@ Public Function CanHelpUser(ByVal UserIndex As Integer, ByVal targetUserIndex As
                 CanHelpUser = eOposingFaction
                 Exit Function
             ElseIf TargetStatus = e_Facciones.Criminal Then
+                If Status(UserIndex) = e_Facciones.Armada Or Status(UserIndex) = e_Facciones.consejo Then
+                    CanHelpUser = eOposingFaction
+                    Exit Function
+                End If
                 If UserList(UserIndex).flags.Seguro Then
                     CanHelpUser = eCantHelpCriminal
                 Else
                     If UserList(UserIndex).GuildIndex > 0 Then
                         'Si el clan es de alineación ciudadana.
-                        If GuildAlignmentIndex(UserList(UserIndex).GuildIndex) = e_ALINEACION_GUILD.ALINEACION_CIUDADANA Then
+                        If GuildAlignmentIndex(UserList(UserIndex).GuildIndex) = e_ALINEACION_GUILD.ALINEACION_CIUDADANA Or GuildAlignmentIndex(UserList(UserIndex).GuildIndex) = e_ALINEACION_GUILD.ALINEACION_ARMADA Then
                             'No lo dejo resucitarlo
                             CanHelpUser = eCantHelpCriminalClanRules
                             Exit Function

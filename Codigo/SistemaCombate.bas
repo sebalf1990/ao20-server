@@ -1562,12 +1562,6 @@ DesequiparObjetoDeUnGolpe_Err:
 End Sub
 
 Sub UsuarioAtacadoPorUsuario(ByVal attackerIndex As Integer, ByVal VictimIndex As Integer)
-    '***************************************************
-    'Autor: Unknown
-    'Last Modification: 10/01/08
-    'Last Modified By: Lucas Tavolaro Ortiz (Tavo)
-    ' 10/01/2008: Tavo - Se cancela la salida del juego si el user esta saliendo
-    '***************************************************
     On Error GoTo UsuarioAtacadoPorUsuario_Err
     'Si la victima esta saliendo se cancela la salida
     Call CancelExit(VictimIndex)
@@ -1577,7 +1571,6 @@ Sub UsuarioAtacadoPorUsuario(ByVal attackerIndex As Integer, ByVal VictimIndex A
         Call SendData(SendTarget.ToPCAliveArea, VictimIndex, PrepareMessageMeditateToggle(UserList(VictimIndex).Char.charindex, 0))
     End If
     If PeleaSegura(attackerIndex, VictimIndex) Then Exit Sub
-    Dim EraCriminal As Byte
     UserList(VictimIndex).Counters.EnCombate = IntervaloEnCombate
     UserList(attackerIndex).Counters.EnCombate = IntervaloEnCombate
     'Si es ciudadano
@@ -1586,13 +1579,6 @@ Sub UsuarioAtacadoPorUsuario(ByVal attackerIndex As Integer, ByVal VictimIndex A
             Call VolverCriminal(attackerIndex)
         End If
     End If
-    EraCriminal = Status(attackerIndex)
-    If EraCriminal = 2 And Status(attackerIndex) < 2 Then
-        Call RefreshCharStatus(attackerIndex)
-    ElseIf EraCriminal < 2 And Status(attackerIndex) = 2 Then
-        Call RefreshCharStatus(attackerIndex)
-    End If
-    If Status(attackerIndex) = e_Facciones.Caos Then If UserList(attackerIndex).Faccion.Status = e_Facciones.Armada Then Call ExpulsarFaccionReal(attackerIndex)
     Call AllMascotasAtacanUser(VictimIndex, attackerIndex)
     Call AllMascotasAtacanUser(attackerIndex, VictimIndex)
     Exit Sub

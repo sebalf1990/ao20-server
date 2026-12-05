@@ -2323,7 +2323,7 @@ Public Function UserCanAttackNpc(ByVal UserIndex As Integer, ByVal NpcIndex As I
         'Es el NPC mascota de alguien?
         If IsPet Then
             Select Case UserList(NpcList(NpcIndex).MaestroUser.ArrayIndex).Faccion.Status
-                Case e_Facciones.Armada
+                Case e_Facciones.Armada, e_Facciones.consejo
                     If UserList(UserIndex).flags.Seguro Then
                         UserCanAttackNpc.Result = eRemoveSafe
                         Exit Function

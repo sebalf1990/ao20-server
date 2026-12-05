@@ -1129,16 +1129,19 @@ FaccionPuedeUsarItem_Err:
 End Function
 
 Function JerarquiaPuedeUsarItem(ByVal UserIndex As Integer, ByVal ObjIndex As Integer) As Boolean
+    On Error GoTo JerarquiaPuedeUsarItem_Err
     With UserList(UserIndex)
-        If .Faccion.RecompensasCaos >= ObjData(ObjIndex).Jerarquia Then
+        If ObjData(ObjIndex).Real = 1 Then
+            JerarquiaPuedeUsarItem = (.faccion.RecompensasReal >= ObjData(ObjIndex).Jerarquia)
+        ElseIf ObjData(ObjIndex).Caos = 1 Then
+            JerarquiaPuedeUsarItem = (.faccion.RecompensasCaos >= ObjData(ObjIndex).Jerarquia)
+        Else
             JerarquiaPuedeUsarItem = True
-            Exit Function
-        End If
-        If .Faccion.RecompensasReal >= ObjData(ObjIndex).Jerarquia Then
-            JerarquiaPuedeUsarItem = True
-            Exit Function
         End If
     End With
+    Exit Function
+JerarquiaPuedeUsarItem_Err:
+    Call TraceError(Err.Number, Err.Description, "InvUsuario.JerarquiaPuedeUsarItem", Erl)
 End Function
 
 'Equipa barco y hace el cambio de ropaje correspondiente
@@ -3472,13 +3475,13 @@ Public Sub ResurrectWithItem(ByVal UserIndex As Integer)
             Call WriteLocaleMsg(UserIndex, MsgInvalidTarget, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
-        CanHelpResult = UserMod.CanHelpUser(UserIndex, TargetUser)
         If UserList(TargetUser).flags.SeguroResu Then
             ' Msg693=El usuario tiene el seguro de resurrección activado.
             Call WriteLocaleMsg(UserIndex, MSG_USUARIO_TIENE_SEGURO_RESURRECCION_ACTIVADO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
             Call WriteLocaleMsg(TargetUser, MSG_RESURRECTION_ATTEMPT_NOTIFICATION, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, UserList(UserIndex).name) ' Msg1985=¬1 está intentando revivirte. Desactiva el seguro de resurrección para permitirle hacerlo.
             Exit Sub
         End If
+        CanHelpResult = UserMod.CanHelpUser(UserIndex, targetUser)
         If CanHelpResult <> eInteractionOk Then
             ' Plan 27.001 (05.002 wave 7): the Exit Sub was missing. The refusal was sent and the
             ' flow went on to ResurrectUser: the player was told he could not, and revived anyway.
