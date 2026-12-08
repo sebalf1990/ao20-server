@@ -1160,6 +1160,7 @@ Public Const MSG_NPC_MASCOTA As Integer = 1621
 Public Const MSG_NPC As Integer = 1622
 Public Const MSG_TIEMPO_RESTANTE_MINUTO_1625 As Integer = 1625
 Public Const MSG_SKILL_IMPROVED_BY_ONE_POINT As Integer = 1626
+Public Const MSG_NEED_SKILL_POINTS As Integer = 2371
 Public Const MSG_HA_QUITADO_PUNTOS_VIDA As Integer = 1627
 Public Const MSG_HA_RESTAURADO_PUNTOS_MANA As Integer = 1628
 Public Const MSG_HA_QUITADO_PUNTOS_MANA As Integer = 1629

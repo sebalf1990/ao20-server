@@ -77,8 +77,8 @@ Public Function CanUseObject(ByVal UserIndex As Integer, ByVal ObjIndex As Integ
         ElseIf (Objeto.SkillIndex > 0) Then
             If (.Stats.UserSkills(Objeto.SkillIndex) < Objeto.SkillRequerido) Then
                 CanUseObject = 4
-                msg = "NEED_SKILL_POINTS" ' e.g. "Necesitas {0} puntos en {1}..."
-                Extra = CStr(Objeto.SkillRequerido) & "¬" & SkillsNames(Objeto.SkillIndex)
+                msg = CStr(MSG_NEED_SKILL_POINTS)
+                Extra = CStr(Objeto.SkillIndex) & Chr$(172) & CStr(Objeto.SkillRequerido)
             Else
                 CanUseObject = 0
                 msg = vbNullString

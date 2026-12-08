@@ -158,7 +158,7 @@ Public Sub FinishQuest(ByVal UserIndex As Integer, ByVal QuestIndex As Integer, 
         'Check required skill
         If .RequiredSkill.SkillType > 0 Then
             If UserList(UserIndex).Stats.UserSkills(.RequiredSkill.SkillType) < .RequiredSkill.RequiredValue Then
-                Call WriteLocaleChatOverHead(UserIndex, MsgRequiredSkill, SkillsNames(.RequiredSkill.SkillType), NpcList(NpcIndex).Char.charindex, vbYellow)
+                Call WriteLocaleChatOverHead(UserIndex, MsgRequiredSkill, CStr(.RequiredSkill.SkillType), NpcList(NpcIndex).Char.charindex, vbYellow)
                 Exit Sub
             End If
         End If

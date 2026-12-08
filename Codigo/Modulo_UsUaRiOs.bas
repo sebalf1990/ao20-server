@@ -1864,14 +1864,14 @@ Sub SubirSkill(ByVal UserIndex As Integer, ByVal Skill As Integer)
     If Aumenta >= cutoff Then Exit Sub
     UserList(UserIndex).Stats.UserSkills(Skill) = UserList(UserIndex).Stats.UserSkills(Skill) + 1
     UserList(UserIndex).Stats.SkillDirty(Skill) = True
-    Call WriteLocaleMsg(UserIndex, MSG_SKILL_IMPROVED_BY_ONE_POINT, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, SkillsNames(skill) & Chr$(172) & UserList(UserIndex).Stats.UserSkills(skill))
+    Call WriteLocaleMsg(UserIndex, MSG_SKILL_IMPROVED_BY_ONE_POINT, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, CStr(skill) & Chr$(172) & UserList(UserIndex).Stats.UserSkills(skill))
 
     With UserList(UserIndex)
         If .Char.charindex > 0 Then
             If IsVisible(UserList(UserIndex)) Then
-                Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessageTextOverChar("+1 " & SkillsNames(skill), .Char.charindex, vbYellow))
+                Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessageTextOverChar(SKILL_UP_TEXT_PREFIX & CStr(skill), .Char.charindex, vbYellow))
             Else
-                Call SendData(SendTarget.ToIndex, UserIndex, PrepareMessageTextOverChar("+1 " & SkillsNames(skill), .Char.charindex, vbYellow))
+                Call SendData(SendTarget.ToIndex, UserIndex, PrepareMessageTextOverChar(SKILL_UP_TEXT_PREFIX & CStr(skill), .Char.charindex, vbYellow))
             End If
         End If
     End With
