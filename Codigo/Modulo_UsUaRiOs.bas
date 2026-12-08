@@ -1868,11 +1868,7 @@ Sub SubirSkill(ByVal UserIndex As Integer, ByVal Skill As Integer)
 
     With UserList(UserIndex)
         If .Char.charindex > 0 Then
-            If IsVisible(UserList(UserIndex)) Then
-                Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessageTextOverChar(SKILL_UP_TEXT_PREFIX & CStr(skill), .Char.charindex, vbYellow))
-            Else
-                Call SendData(SendTarget.ToIndex, UserIndex, PrepareMessageTextOverChar(SKILL_UP_TEXT_PREFIX & CStr(skill), .Char.charindex, vbYellow))
-            End If
+            Call SendData(SendTarget.ToIndex, UserIndex, PrepareMessageTextOverChar(SKILL_UP_TEXT_PREFIX & CStr(skill), .Char.charindex, vbYellow))
         End If
     End With
 
