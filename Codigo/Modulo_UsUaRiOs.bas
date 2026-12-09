@@ -1959,7 +1959,10 @@ Sub UserDie(ByVal UserIndex As Integer)
         If Not HungerThirstStaminaDisabled Then Call WriteUpdateSta(UserIndex)
         Call ClearAttackerNpc(UserIndex)
         '<< Guardar o matar mascotas >>
-        Call HandleUserPetsOnDeath(UserIndex)
+        ' En un reto las mascotas esperan afuera: morir en una ronda no las mata ni las descuenta
+        If Not .flags.EnReto Then
+            Call HandleUserPetsOnDeath(UserIndex)
+        End If
         ' Plan 05.002 wave 9: no inventory drop on an event map. The live scenario is
         ' queried (same helper as wave 7) instead of writing MapInfo().DropItems, so there is
         ' no state to restore if the scenario dies without Reset/CloseScenario.
@@ -2619,7 +2622,8 @@ Private Sub WarpMascotas(ByVal UserIndex As Integer)
     Dim MascotaQuitada   As Boolean
     Dim ElementalQuitado As Boolean
     Dim SpawnInvalido    As Boolean
-    PermiteMascotas = MapInfo(UserList(UserIndex).pos.Map).NoMascotas = False
+    ' En un reto las mascotas esperan afuera, igual que en un mapa sin mascotas
+    PermiteMascotas = (MapInfo(UserList(UserIndex).pos.map).NoMascotas = False) And Not UserList(UserIndex).flags.EnReto
     For i = 1 To MAXMASCOTAS
         Index = UserList(UserIndex).MascotasIndex(i).ArrayIndex
         If IsValidNpcRef(UserList(UserIndex).MascotasIndex(i)) Then
@@ -3087,6 +3091,10 @@ Public Function CanAttackUser(ByVal attackerIndex As Integer, _
             CanAttackUser = e_AttackInteractionResult.eFightActive
             Exit Function
         End If
+    End If
+    If IsInChallengeCountdown(attackerIndex) Or IsInChallengeCountdown(TargetIndex) Then
+        CanAttackUser = e_AttackInteractionResult.eFightActive
+        Exit Function
     End If
     If AreChallengeTeammates(attackerIndex, TargetIndex) Then
         CanAttackUser = e_AttackInteractionResult.eSameTeam

@@ -605,11 +605,12 @@ Public Sub FinalizarReto(ByVal Sala As Integer, Optional ByVal TiempoAgotado As 
                     Call WriteUpdateGold(tUser.ArrayIndex)
                     Call WriteLocaleMsg(tUser.ArrayIndex, MSG_HAS_GANADO_MONEDAS_DE_ORO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, OroStr) ' Has ganado X monedas de oro
                     Call RevivirYLimpiar(tUser.ArrayIndex)
+                    ' Fuera del reto antes del warp: las mascotas que esperaban afuera vuelven con el dueno
+                    Call SacarDeReto(tUser.ArrayIndex)
                     Call DevolverPosAnterior(tUser.ArrayIndex)
                     If TiempoAgotado Then
                         Call WriteLocaleMsg(tUser.ArrayIndex, MSG_AGOTADO_TIEMPO_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString) ' Msg1971=Se ha agotado el tiempo del reto.
                     End If
-                    Call SacarDeReto(tUser.ArrayIndex)
                 End If
             Next
             ' Anuncio global
@@ -1593,4 +1594,17 @@ Public Function IsInChallengeFight(ByVal UserIndex As Integer) As Boolean
     Exit Function
 IsInChallengeFight_Err:
     Call TraceError(Err.Number, Err.Description, "ModRetos.IsInChallengeFight", Erl)
+End Function
+
+
+Public Function IsInChallengeCountdown(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo IsInChallengeCountdown_Err
+    With UserList(UserIndex)
+        If Not .flags.EnReto Then Exit Function
+        ' La cuenta va de TiempoConteo a 0 (el "¡YA!" sale en 0) y después queda en SIN_CUENTA_REGRESIVA
+        IsInChallengeCountdown = (.Counters.CuentaRegresiva >= 0)
+    End With
+    Exit Function
+IsInChallengeCountdown_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.IsInChallengeCountdown", Erl)
 End Function
