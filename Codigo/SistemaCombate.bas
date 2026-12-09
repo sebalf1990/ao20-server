@@ -1618,6 +1618,12 @@ Public Function PuedeAtacar(ByVal attackerIndex As Integer, ByVal VictimIndex As
         PuedeAtacar = False
         Exit Function
     End If
+    If AreChallengeTeammates(attackerIndex, VictimIndex) Then
+        'Msg1051= No podes atacar un miembro de tu equipo.
+        Call WriteLocaleMsg(attackerIndex, MSG_NO_PODES_ATACAR_UN_MIEMBRO_DE_TU_EQUIPO, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_FIGHT)
+        PuedeAtacar = False
+        Exit Function
+    End If
     ' Plan 27.001 (05.002 wave 7): this used to exempt any shared party BEFORE looking at duel or
     ' event, so rivals who grouped inside could not hit each other. GrupoProtege decides by SIDE.
     If UserMod.GrupoProtege(attackerIndex, VictimIndex) Then

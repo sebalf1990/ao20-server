@@ -3088,6 +3088,10 @@ Public Function CanAttackUser(ByVal attackerIndex As Integer, _
             Exit Function
         End If
     End If
+    If AreChallengeTeammates(attackerIndex, TargetIndex) Then
+        CanAttackUser = e_AttackInteractionResult.eSameTeam
+        Exit Function
+    End If
     ' Plan 27.001 (05.002 wave 7): twin of the SistemaCombate.PuedeAtacar gate. This one covers
     ' position AoE, DoTs, provoke and the generic UserCanAttack used by the scenario classes.
     If GrupoProtege(attackerIndex, TargetIndex) Then
