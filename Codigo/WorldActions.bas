@@ -57,7 +57,7 @@ Public Function CanUseObject(ByVal UserIndex As Integer, ByVal ObjIndex As Integ
             CanUseObject = 6
             msg = "1982" ' Not for level {0} or higher
             Extra = CStr(Objeto.MaxLEV)
-        ElseIf Not FaccionPuedeUsarItem(UserIndex, ObjIndex) And JerarquiaPuedeUsarItem(UserIndex, ObjIndex) Then
+        ElseIf Not FaccionPuedeUsarItem(UserIndex, ObjIndex) Or Not JerarquiaPuedeUsarItem(UserIndex, ObjIndex) Then
             CanUseObject = 3
             msg = "416"  ' Faction doesn't allow it.
         ElseIf Not ClasePuedeUsarItem(UserIndex, ObjIndex) Then
@@ -104,6 +104,13 @@ Public Sub CompletePendingAction(ByVal UserIndex As Integer)
     Dim obj  As t_ObjData
     Dim Slot As Byte
     With UserList(UserIndex)
+        ' Desde un reto solo se sale con /ABANDONAR: una runa o /HOGAR iniciados antes no pueden completarse adentro
+        If .flags.EnReto Then
+            'Msg1275= No podés regresar desde un reto. Usa /ABANDONAR para admitir la derrota y volver a la ciudad.
+            Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_REGRESAR_DESDE_RETO_USA_ABANDONAR_ADMITIR_DERROTA, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+            Call CancelPendingAction(UserIndex)
+            Exit Sub
+        End If
         Select Case .Accion.TipoAccion
             Case e_AccionBarra.Runa
                 obj = ObjData(.Accion.RunaObj)
@@ -153,6 +160,24 @@ Public Sub CompletePendingAction(ByVal UserIndex As Integer)
     Exit Sub
 EndProgrammedAction_Err:
     Call TraceError(Err.Number, Err.Description, "WorldActions.CompletePendingAction", Erl)
+End Sub
+
+Public Sub CancelPendingAction(ByVal UserIndex As Integer)
+    On Error GoTo CancelPendingAction_Err
+    With UserList(UserIndex)
+        .Counters.TimerBarra = 0
+        Call SendData(SendTarget.ToPCArea, UserIndex, PrepareMessageParticleFX(.Char.charindex, .Accion.Particula, .Counters.TimerBarra, True))
+        Call SendData(SendTarget.ToPCArea, UserIndex, PrepareMessageBarFx(.Char.charindex, .Counters.TimerBarra, e_AccionBarra.CancelarAccion))
+        .Accion.AccionPendiente = False
+        .Accion.Particula = 0
+        .Accion.TipoAccion = e_AccionBarra.CancelarAccion
+        .Accion.HechizoPendiente = 0
+        .Accion.RunaObj = 0
+        .Accion.ObjSlot = 0
+    End With
+    Exit Sub
+CancelPendingAction_Err:
+    Call TraceError(Err.Number, Err.Description, "WorldActions.CancelPendingAction", Erl)
 End Sub
 
 Public Sub HandleWorldAction(ByVal UserIndex As Integer, ByVal Map As Integer, ByVal x As Integer, ByVal y As Integer)
@@ -230,7 +255,7 @@ Private Function EnsureUserNotTrading(ByVal UserIndex As Integer) As Boolean
     EnsureUserNotTrading = True
 End Function
 
-Private Function EnsureNpcWithinDistance(ByVal UserIndex As Integer, ByVal NpcIndex As Integer, ByVal maxDistance As Integer, Optional ByVal tooFarMsgId As Long = MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, Optional ByVal fontType As e_FontTypeNames = e_FontTypeNames.FONTTYPE_INFO) As Boolean
+Public Function EnsureNpcWithinDistance(ByVal UserIndex As Integer, ByVal NpcIndex As Integer, ByVal maxDistance As Integer, Optional ByVal tooFarMsgId As Long = MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, Optional ByVal fontType As e_FontTypeNames = e_FontTypeNames.FONTTYPE_INFO) As Boolean
     If Distancia(NpcList(NpcIndex).pos, UserList(UserIndex).pos) > maxDistance Then
         Call WriteLocaleMsg(UserIndex, tooFarMsgId, e_TextChannel.TEXTCHANNEL_SYSTEM, fontType)
         Exit Function
@@ -422,7 +447,7 @@ Private Sub HandleFishingDeliveryNpcInteraction(ByVal UserIndex As Integer, ByVa
     End If
     If PuntosTotales > 0 Then
         UserList(UserIndex).flags.pregunta = 5
-        Call WritePreguntaBox(UserIndex, MSG_TIENES_UN_TOTAL_DE_PUNTOS_Y_MONEDAS_DE_ORO_PARA_RECLAMAR_DESEAS_ACEPTAR, PuntosTotales & "¿" & PonerPuntos(OroTotal * 1.2)) 'Msg1593= Tienes un total de ¿1 puntos y ¿2 monedas de oro para reclamar, ¿Deseas aceptar?
+        Call WritePreguntaBox(UserIndex, MSG_TIENES_UN_TOTAL_DE_PUNTOS_Y_MONEDAS_DE_ORO_PARA_RECLAMAR_DESEAS_ACEPTAR, PuntosTotales & "¿" & PonerPuntos(CLng(oroTotal * SvrConfig.GetValue("SpecialFishGoldMultiplier"))))
     Else
         Dim charindexstr As Integer
         charindexstr = str$(NpcList(NpcIndex).Char.charindex)
@@ -486,11 +511,10 @@ Private Sub HandleNpcInteractionByType(ByVal UserIndex As Integer, ByVal NpcInde
                 End If
                 Call WriteShopInit(UserIndex)
             ElseIf NpcList(NpcIndex).npcType = e_NPCType.AO20ShopPjs Then
-                If UserList(UserIndex).flags.Muerto = 1 Then
-                    'Msg77=¡¡Estás muerto!!.
-                    Call WriteLocaleMsg(UserIndex, MSG_MUERTO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-                    Exit Sub
-                End If
+                If Not EnsureUserAliveForNpcInteraction(UserIndex, e_FontTypeNames.FONTTYPE_INFO) Then Exit Sub
+                If Not EnsureUserNotTrading(UserIndex) Then Exit Sub
+                'Msg2351= Estás demasiado lejos del mercader de personajes.
+                If Not EnsureNpcWithinDistance(UserIndex, NpcIndex, MAX_DISTANCE_SHOP_PJS, MSG_MAO_TOO_FAR_FROM_NPC, e_FontTypeNames.FONTTYPE_INFO) Then Exit Sub
                 Call WriteShopPjsInit(UserIndex)
             ElseIf NpcList(NpcIndex).npcType = e_NPCType.EventMaster Then
                 If Not EnsureUserAliveForNpcInteraction(UserIndex, e_FontTypeNames.FONTTYPE_INFO) Then Exit Sub

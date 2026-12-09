@@ -358,6 +358,7 @@ Public Sub QuitarUserInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByV
             UserList(UserIndex).invent.NroItems = UserList(UserIndex).invent.NroItems - 1
             .ObjIndex = 0
             .amount = 0
+            .elementalTags = 0
         End If
         UserList(UserIndex).flags.ModificoInventario = True
     End With
@@ -759,6 +760,9 @@ Dim obj                         As t_ObjData
 
     With UserList(UserIndex)
 
+        ' Msg654=Pierdes el efecto del mimetismo.
+        Call EndMimetism(UserIndex, MSG_PIERDES_EFECTO_MIMETISMO)
+
         If Not bSkin Then
             'Desequipa el item slot del inventario
             If (Slot < LBound(.invent.Object)) Or (Slot > UBound(.invent.Object)) Then
@@ -1125,16 +1129,19 @@ FaccionPuedeUsarItem_Err:
 End Function
 
 Function JerarquiaPuedeUsarItem(ByVal UserIndex As Integer, ByVal ObjIndex As Integer) As Boolean
+    On Error GoTo JerarquiaPuedeUsarItem_Err
     With UserList(UserIndex)
-        If .Faccion.RecompensasCaos >= ObjData(ObjIndex).Jerarquia Then
+        If ObjData(ObjIndex).Real = 1 Then
+            JerarquiaPuedeUsarItem = (.faccion.RecompensasReal >= ObjData(ObjIndex).Jerarquia)
+        ElseIf ObjData(ObjIndex).Caos = 1 Then
+            JerarquiaPuedeUsarItem = (.faccion.RecompensasCaos >= ObjData(ObjIndex).Jerarquia)
+        Else
             JerarquiaPuedeUsarItem = True
-            Exit Function
-        End If
-        If .Faccion.RecompensasReal >= ObjData(ObjIndex).Jerarquia Then
-            JerarquiaPuedeUsarItem = True
-            Exit Function
         End If
     End With
+    Exit Function
+JerarquiaPuedeUsarItem_Err:
+    Call TraceError(Err.Number, Err.Description, "InvUsuario.JerarquiaPuedeUsarItem", Erl)
 End Function
 
 'Equipa barco y hace el cambio de ropaje correspondiente
@@ -1249,6 +1256,9 @@ Dim Ropaje                      As Integer
                     Exit Sub
                 End If
             End If
+
+            ' Msg654=Pierdes el efecto del mimetismo.
+            Call EndMimetism(UserIndex, MSG_PIERDES_EFECTO_MIMETISMO)
 
             Select Case obj.OBJType
                 Case e_OBJType.otWeapon
@@ -1722,6 +1732,8 @@ Dim Ropaje                      As Integer
                 '    Call SendData(SendTarget.ToPCAreaWithSound, UserIndex, PrepareMessagePlayWave(tmpSoundItem, .pos.x, .pos.y))
                 'End If
                 If CanEquipSkin(UserIndex, Slot, True) Then
+                    ' Msg654=Pierdes el efecto del mimetismo.
+                    Call EndMimetism(UserIndex, MSG_PIERDES_EFECTO_MIMETISMO)
                     Call SkinEquip(UserIndex, Slot, ObjIndex)
                 End If
         End Select
@@ -1979,6 +1991,7 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                 .Stats.GLD = .Stats.GLD + .invent.Object(Slot).amount
                 .invent.Object(Slot).amount = 0
                 .invent.Object(Slot).ObjIndex = 0
+                .invent.Object(Slot).elementalTags = 0
                 .invent.NroItems = .invent.NroItems - 1
                 .flags.ModificoInventario = True
                 Call UpdateUserInv(False, UserIndex, Slot)
@@ -2265,6 +2278,8 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                             .flags.invisible = 1
                             .Counters.Invisibilidad = obj.DuracionEfecto
                             Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessageSetInvisible(.Char.charindex, True, .pos.x, .pos.y))
+                            ' Msg654=Pierdes el efecto del mimetismo.
+                            Call EndMimetism(UserIndex, MSG_PIERDES_EFECTO_MIMETISMO)
                             Call WriteContadores(UserIndex)
                             Call QuitarUserInvItem(UserIndex, Slot, 1)
                             If obj.Snd1 <> 0 Then
@@ -2557,6 +2572,11 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                         End If
                         ' Poción runa
                     Case 14
+                        If .flags.EnReto Then
+                            'Msg1275= No podés regresar desde un reto. Usa /ABANDONAR para admitir la derrota y volver a la ciudad.
+                            Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_REGRESAR_DESDE_RETO_USA_ABANDONAR_ADMITIR_DERROTA, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+                            Exit Sub
+                        End If
                         If MapData(.pos.x, .pos.y, .pos.Map).trigger = CARCEL Then
                             ' Msg691=No podés usar la runa estando en la cárcel.
                             Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_USAR_RUNA_ESTANDO_CARCEL, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
@@ -3006,10 +3026,15 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                     Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_CABALGAR_DENTRO_DUNGEON, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                     Exit Sub
                 End If
-                Call DoMontar(UserIndex, obj, Slot)
+                Call DoMontar(UserIndex, obj, Slot, False)
             Case e_OBJType.otDonator
                 Select Case obj.Subtipo
                     Case 1
+                        If .flags.EnReto Then
+                            'Msg1275= No podés regresar desde un reto. Usa /ABANDONAR para admitir la derrota y volver a la ciudad.
+                            Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_REGRESAR_DESDE_RETO_USA_ABANDONAR_ADMITIR_DERROTA, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+                            Exit Sub
+                        End If
                         If .Counters.Pena <> 0 Then
                             ' Msg691=No podés usar la runa estando en la cárcel.
                             Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_USAR_RUNA_ESTANDO_CARCEL, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
@@ -3070,6 +3095,11 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                 Call QuitarUserInvItem(UserIndex, Slot, 1)
                 Call UpdateUserInv(False, UserIndex, Slot)
             Case e_OBJType.otRecallStones
+                If .flags.EnReto Then
+                    'Msg1275= No podés regresar desde un reto. Usa /ABANDONAR para admitir la derrota y volver a la ciudad.
+                    Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_REGRESAR_DESDE_RETO_USA_ABANDONAR_ADMITIR_DERROTA, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+                    Exit Sub
+                End If
                 If .Counters.Pena <> 0 Then
                     ' Msg691=No podés usar la runa estando en la cárcel.
                     Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_USAR_RUNA_ESTANDO_CARCEL, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
@@ -3460,13 +3490,18 @@ Public Sub ResurrectWithItem(ByVal UserIndex As Integer)
             Call WriteLocaleMsg(UserIndex, MsgInvalidTarget, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
-        CanHelpResult = UserMod.CanHelpUser(UserIndex, TargetUser)
+        If .flags.EnReto Or UserList(targetUser).flags.EnReto Then
+            'Msg807= No podés revivir a nadie durante un reto.
+            Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_REVIVIR_NADIE_DURANTE_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+            Exit Sub
+        End If
         If UserList(TargetUser).flags.SeguroResu Then
             ' Msg693=El usuario tiene el seguro de resurrección activado.
             Call WriteLocaleMsg(UserIndex, MSG_USUARIO_TIENE_SEGURO_RESURRECCION_ACTIVADO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
             Call WriteLocaleMsg(TargetUser, MSG_RESURRECTION_ATTEMPT_NOTIFICATION, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, UserList(UserIndex).name) ' Msg1985=¬1 está intentando revivirte. Desactiva el seguro de resurrección para permitirle hacerlo.
             Exit Sub
         End If
+        CanHelpResult = UserMod.CanHelpUser(UserIndex, targetUser)
         If CanHelpResult <> eInteractionOk Then
             ' Plan 27.001 (05.002 wave 7): the Exit Sub was missing. The refusal was sent and the
             ' flow went on to ResurrectUser: the player was told he could not, and revived anyway.

@@ -578,6 +578,10 @@ Public Sub HandleWarpChar(ByVal UserIndex As Integer)
             If Not IsValidUserRef(tUser) Then
                 ' Msg743=Usuario offline.
                 Call WriteLocaleMsg(UserIndex, MSG_USUARIO_OFFLINE_743, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            ElseIf UserList(tUser.ArrayIndex).flags.EnReto Then
+                ' Un jugador en reto solo sale de la arena con /ABANDONAR
+                ' Msg702=Acción no permitida.
+                Call WriteLocaleMsg(UserIndex, MSG_NO_ACCION_PERMITIDA, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             ElseIf InMapBounds(Map, x, y) Then
                 'no permitimos que se use el telep para llevas User a casas privadas.
                 If UCase$(username) <> "YO" Then
@@ -1763,7 +1767,7 @@ Public Sub HandleForgive(ByVal UserIndex As Integer)
             Call WriteLocaleChatOverHead(UserIndex, MSG_TU_ALMA_YA_ESTA_LIBRE_DE_PECADOS_HIJO_MIO, vbNullString, priest.Char.charindex, vbWhite) ' Msg1342=Tu alma ya esta libre de pecados hijo mio.
             Exit Sub
         End If
-        If .Faccion.Status = e_Facciones.Caos Or .Faccion.Status = e_Facciones.consejo Then
+        If .faccion.Status = e_Facciones.Caos Or .faccion.Status = e_Facciones.concilio Then
             Call WriteLocaleChatOverHead(UserIndex, MSG_DIOS_NO_TE_PERDONARA_MIENTRAS_SEAS_FIEL_AL_DEMONIO, vbNullString, priest.Char.charindex, vbWhite) ' Msg1343=¡¡Dios no te perdonará mientras seas fiel al Demonio!!
             Exit Sub
         End If
@@ -1970,6 +1974,12 @@ Public Sub HandleSummonChar(ByVal UserIndex As Integer)
                 End If
                 Exit Sub
             Else
+                Exit Sub
+            End If
+            ' Un jugador en reto solo sale de la arena con /ABANDONAR
+            If UserList(tUser.ArrayIndex).flags.EnReto Then
+                ' Msg702=Acción no permitida.
+                Call WriteLocaleMsg(UserIndex, MSG_NO_ACCION_PERMITIDA, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
             End If
             If CompararPrivilegiosUser(tUser.ArrayIndex, UserIndex) > 0 Then

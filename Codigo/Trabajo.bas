@@ -183,6 +183,8 @@ Public Sub DoOcultarse(ByVal UserIndex As Integer)
                 UserList(UserIndex).Counters.timeFx = 3
                 Call SendData(SendTarget.ToPCAliveArea, UserIndex, _
                               PrepareMessageSetInvisible(.Char.charindex, True, UserList(UserIndex).pos.x, UserList(UserIndex).pos.y))
+                ' Msg654=Pierdes el efecto del mimetismo.
+                Call EndMimetism(UserIndex, MSG_PIERDES_EFECTO_MIMETISMO)
                 'Msg55=¡Te has escondido entre las sombras!
                 Call WriteLocaleMsg(UserIndex, MSG_ESCONDIDO_ENTRE_SOMBRAS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
             End If
@@ -222,7 +224,7 @@ Public Sub DoNavega(ByVal UserIndex As Integer, ByRef Barco As t_ObjData, ByVal 
             .invent.EquippedShipObjIndex = .invent.Object(Slot).ObjIndex
             .invent.EquippedShipSlot = Slot
             If .flags.Montado > 0 Then
-                Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
+                Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, True)
             End If
             If .flags.Mimetizado <> e_EstadoMimetismo.Desactivado Then
                 'Msg1027= Pierdes el efecto del mimetismo.
@@ -1978,7 +1980,7 @@ DoMeditar_Err:
     Call TraceError(Err.Number, Err.Description, "Trabajo.DoMeditar", Erl)
 End Sub
 
-Public Sub DoMontar(ByVal UserIndex As Integer, ByRef Montura As t_ObjData, ByVal Slot As Integer, Optional ByVal Forzado As Boolean = False)
+Public Sub DoMontar(ByVal UserIndex As Integer, ByRef Montura As t_ObjData, ByVal Slot As Integer, ByVal Forzado As Boolean)
     On Error GoTo DoMontar_Err
     With UserList(UserIndex)
         ' Un desmonte forzado por el sistema nunca puede terminar montando al personaje
@@ -2271,20 +2273,8 @@ ErrHandler:
     Call LogError("Error en DoDomar. Error " & Err.Number & " : " & Err.Description)
 End Sub
 
-''
-' Checks if the user can tames a pet.
-'
-' @param integer userIndex The user id from who wants tame the pet.
-' @param integer NPCindex The index of the npc to tome.
-' @return boolean True if can, false if not.
 Private Function PuedeDomarMascota(ByVal UserIndex As Integer, ByVal NpcIndex As Integer) As Boolean
     On Error GoTo PuedeDomarMascota_Err
-    '***************************************************
-    'Author: ZaMa
-    'This function checks how many NPCs of the same type have
-    'been tamed by the user.
-    'Returns True if that amount is less than two.
-    '***************************************************
     Dim i           As Long
     Dim numMascotas As Long
     For i = 1 To MAXMASCOTAS
@@ -2299,24 +2289,36 @@ PuedeDomarMascota_Err:
 End Function
 
 Public Function EntregarPezEspecial(ByVal UserIndex As Integer)
+    On Error GoTo EntregarPezEspecial_Err
+    Dim obj         As t_Obj
+    Dim elapsedTime As Long
+    Dim toolIndex   As Integer
     Call VigiaFuente(UserIndex, "trabajo")  ' E2 vigia (modVigia)
     With UserList(UserIndex)
-        If .flags.PescandoEspecial Then
-            Dim obj As t_Obj
-            obj.amount = 1
-            obj.ObjIndex = .Stats.NumObj_PezEspecial
-            If Not MeterItemEnInventario(UserIndex, obj) Then
-                .Stats.NumObj_PezEspecial = 0
-                .flags.PescandoEspecial = False
-                Exit Function
-            End If
-            Call SendData(SendTarget.ToIndex, UserIndex, PrepareMessageParticleFX(.Char.charindex, 253, 25, False, ObjData(obj.ObjIndex).GrhIndex))
-            'Msg922=Felicitaciones has pescado un pez de gran porte ( " & ObjData(obj.ObjIndex).name & " )
-            Call WriteLocaleMsg(UserIndex, MSG_FELICITACIONES_PESCADO_PEZ_GRAN_PORTE_OBJDATA_OBJ_OBJINDEX, e_TextChannel.TEXTCHANNEL_PROGRESSION, e_FontTypeNames.FONTTYPE_EXP, ObjData(obj.ObjIndex).name)
-            .Stats.NumObj_PezEspecial = 0
-            .flags.PescandoEspecial = False
+        If Not .flags.PescandoEspecial Then Exit Function
+        obj.Amount = 1
+        obj.ObjIndex = .Stats.NumObj_PezEspecial
+        elapsedTime = TicksElapsedLong(.flags.PescaEspecialStartTime, GetTickCountRaw())
+        toolIndex = .invent.EquippedWorkingToolObjIndex
+        .Stats.NumObj_PezEspecial = 0
+        .flags.PescandoEspecial = False
+        .flags.PescaEspecialStartTime = 0
+        If obj.ObjIndex <= 0 Then Exit Function
+        If .flags.Muerto = 1 Then Exit Function
+        If toolIndex <= 0 Then Exit Function
+        If ObjData(toolIndex).Subtipo <> e_WorkingToolSubType.FishingRod And ObjData(toolIndex).Subtipo <> e_WorkingToolSubType.FishingNet Then Exit Function
+        If elapsedTime < SPECIAL_FISH_MIN_DURATION_MS Or elapsedTime > SPECIAL_FISH_MAX_DURATION_MS Then
+            Call LogSecurity("Pesca especial con duracion invalida de " & .Name & ": " & elapsedTime & " ms")
+            Exit Function
         End If
+        If Not MeterItemEnInventario(UserIndex, obj) Then Exit Function
+        Call SendData(SendTarget.ToIndex, UserIndex, PrepareMessageParticleFX(.Char.charindex, 253, 25, False, ObjData(obj.ObjIndex).GrhIndex))
+        'Msg922=Felicitaciones has pescado un pez de gran porte ( " & ObjData(obj.ObjIndex).name & " )
+        Call WriteLocaleMsg(UserIndex, MSG_FELICITACIONES_PESCADO_PEZ_GRAN_PORTE_OBJDATA_OBJ_OBJINDEX, e_TextChannel.TEXTCHANNEL_PROGRESSION, e_FontTypeNames.FONTTYPE_EXP, ObjData(obj.ObjIndex).Name)
     End With
+    Exit Function
+EntregarPezEspecial_Err:
+    Call TraceError(Err.Number, Err.Description, "Trabajo.EntregarPezEspecial", Erl)
 End Function
 
 Public Sub FishOrThrowNet(ByVal UserIndex As Integer)
@@ -2378,8 +2380,8 @@ Sub ThrowNetToTarget(ByVal UserIndex As Integer)
             End If
             If Not PuedeAtacar(UserIndex, tU) Then Exit Sub
             Call UsuarioAtacadoPorUsuario(UserIndex, tU)
-            UserList(tU).Counters.Inmovilizado = NET_INMO_DURATION
             If UserList(tU).flags.Inmovilizado = 0 Then
+                UserList(tU).Counters.Inmovilizado = NET_INMO_DURATION
                 UserList(tU).flags.Inmovilizado = 1
                 Call SendData(SendTarget.ToPCAliveArea, tU, PrepareMessageCreateFX(UserList(tU).Char.charindex, FISHING_NET_FX, 0, UserList(tU).pos.x, UserList(tU).pos.y))
                 Call WriteInmovilizaOK(tU)

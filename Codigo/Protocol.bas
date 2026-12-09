@@ -2233,6 +2233,11 @@ Private Sub HandleWalk(ByVal UserIndex As Integer)
             .Stats.NumObj_PezEspecial = 0
             .flags.PescandoEspecial = False
         End If
+        ' Durante la cuenta regresiva del reto no se puede mover: el cliente ya lo frena, esto cubre clientes modificados
+        If IsInChallengeCountdown(UserIndex) Then
+            Call WritePosUpdate(UserIndex)
+            Exit Sub
+        End If
         If UserMod.CanMove(.flags, .Counters) Then
             If .flags.Comerciando Or .flags.Crafteando <> 0 Then Exit Sub
             If .flags.Meditando Then
@@ -2263,7 +2268,7 @@ Private Sub HandleWalk(ByVal UserIndex As Integer)
                 Call VigiaPaso(UserIndex)  ' E2 vigia (modVigia)
                 Call ResetUserAutomatedActions(UserIndex)
                 If UserList(UserIndex).Grupo.EnGrupo Then
-                    Call CompartirUbicacion(UserIndex)
+                    Call BroadcastMemberPosition(UserIndex)
                 End If
                 'Stop resting if needed
                 If .flags.Descansar Then
@@ -2401,6 +2406,11 @@ Private Sub HandlePickUp(ByVal UserIndex As Integer)
     TargetY = reader.ReadInt8()
     DestinationSlot = reader.ReadInt8()
     With UserList(UserIndex)
+        If IsInChallengeFight(UserIndex) Then
+            ' Msg702=Acción no permitida.
+            Call WriteLocaleMsg(UserIndex, MSG_NO_ACCION_PERMITIDA, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Exit Sub
+        End If
         'If dead, it can't pick up objects
         If .flags.Muerto = 1 Then
             'Msg77=¡¡Estás muerto!!.
@@ -2550,6 +2560,7 @@ Private Sub HandleCommerceEnd(ByVal UserIndex As Integer)
         End If
     End If
     UserList(UserIndex).flags.Comerciando = False
+    UserList(UserIndex).flags.UsingBank = False
     Call WriteCommerceEnd(UserIndex)
     Exit Sub
 HandleCommerceEnd_Err:
@@ -2585,6 +2596,7 @@ End Sub
 Private Sub HandleBankEnd(ByVal UserIndex As Integer)
     On Error GoTo HandleBankEnd_Err
     With UserList(UserIndex)
+        .flags.UsingBank = False
         If .flags.Comerciando Then
             .flags.Comerciando = False
             Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessagePlayWave("171", UserList(UserIndex).pos.x, UserList(UserIndex).pos.y))
@@ -2647,6 +2659,7 @@ Private Sub HandleDrop(ByVal UserIndex As Integer)
     Dim PacketCounter As Long
     Dim Packet_ID     As Long
     Dim TargetX       As Byte
+    Dim isDroppingShip As Boolean
     Dim TargetY       As Byte
     With UserList(UserIndex)
         Slot = reader.ReadInt8()
@@ -2657,6 +2670,11 @@ Private Sub HandleDrop(ByVal UserIndex As Integer)
         Packet_ID = PacketNames.Drop
         ' Solo registro (plan 2026-10-29 E1, H6): nunca bloquea.
         Call AntitrampaContador(UserIndex, PacketNames.Drop, PacketCounter, "Drop")
+        If IsInChallengeFight(UserIndex) Then
+            ' Msg702=Acción no permitida.
+            Call WriteLocaleMsg(UserIndex, MSG_NO_ACCION_PERMITIDA, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Exit Sub
+        End If
         If Slot < 1 Or Slot > UserList(UserIndex).CurrentInventorySlots Then
             If Slot <> GOLD_SLOT Then
                 Exit Sub
@@ -2728,11 +2746,15 @@ Private Sub HandleDrop(ByVal UserIndex As Integer)
                 'Call BanearIP(0, GetUserDisplayName(UserIndex), UserList(UserIndex).IP, UserList(UserIndex).Cuenta)
                 Call LogEdicionPaquete("El usuario " & GetUserRealName(UserIndex) & " editó el slot del inventario | Valor: " & Slot & ".")
             End If
-            '04-05-08 Ladder
             'Only drop valid slots
             If Slot <= UserList(UserIndex).CurrentInventorySlots And Slot > 0 Then
                 If .invent.Object(Slot).ObjIndex = 0 Then Exit Sub
+                isDroppingShip = (ObjData(.invent.Object(Slot).ObjIndex).OBJType = e_OBJType.otShips)
                 Call DropObj(UserIndex, Slot, amount, .pos.Map, TargetX, TargetY)
+                If isDroppingShip Then
+                    'Msg2392=¡Atención! Acabas de tirar tu embarcación.
+                    Call WriteLocaleMsg(UserIndex, MSG_SHIP_DROPPED_WARNING, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+                End If
             End If
         End If
     End With
@@ -3505,15 +3527,7 @@ Private Sub HandleWorkLeftClick(ByVal UserIndex As Integer)
                                 Call WriteWorkRequestTarget(UserIndex, 0)
                                 Exit Sub
                             End If
-                            If UserList(UserIndex).Grupo.CantidadMiembros = 0 Then
-                                Call SetUserRef(UserList(UserIndex).Grupo.Lider, UserIndex)
-                                Call SetUserRef(UserList(UserIndex).Grupo.Miembros(1), UserIndex)
-                                UserList(UserIndex).Grupo.CantidadMiembros = 1
-                                Call InvitarMiembro(UserIndex, tU)
-                            Else
-                                Call SetUserRef(UserList(UserIndex).Grupo.Lider, UserIndex)
-                                Call InvitarMiembro(UserIndex, tU)
-                            End If
+                            Call InvitarMiembro(UserIndex, tU)
                         Else
                             Call WriteLocaleMsg(UserIndex, MSG_USER_IS_DEAD, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
                             Call WriteWorkRequestTarget(UserIndex, 0)
@@ -3689,6 +3703,7 @@ Dim eSkinType                   As e_OBJType
             'Auto Fix errores de dateos en ítems.
             If .invent.Object(itemSlot).amount = 0 Then
                 .invent.Object(itemSlot).ObjIndex = 0
+                .invent.Object(itemSlot).elementalTags = 0
                 Call UpdateSingleItemInv(UserIndex, itemSlot, False)
                 Exit Sub
             End If
@@ -3883,6 +3898,16 @@ Private Sub HandleCommerceBuy(ByVal UserIndex As Integer)
             Call WriteCommerceEnd(UserIndex)
             Exit Sub
         End If
+        'No se puede comerciar con un NPC mientras se comercia con otro usuario
+        If IsValidUserRef(.ComUsu.DestUsu) Then
+            ' Msg759=Ya estas comerciando
+            Call WriteLocaleMsg(UserIndex, MSG_COMERCIANDO, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_SUBASTA)
+            Exit Sub
+        End If
+        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > MAX_COMMERCE_DISTANCE Then
+            Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Exit Sub
+        End If
         'User compra el item
         Call Comercio(eModoComercio.Compra, UserIndex, .flags.TargetNPC.ArrayIndex, Slot, amount)
     End With
@@ -3905,15 +3930,7 @@ Private Sub HandleBankExtractItem(ByVal UserIndex As Integer)
         Slot = reader.ReadInt8()
         amount = reader.ReadInt16()
         slotdestino = reader.ReadInt8()
-        'Dead people can't commerce
-        If .flags.Muerto = 1 Then
-            Call WriteLocaleMsg(UserIndex, MSG_MUERTO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-            Exit Sub
-        End If
-        '¿El target es un NPC valido?
-        If Not IsValidNpcRef(.flags.TargetNPC) Then Exit Sub
-        '¿Es el banquero?
-        If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then Exit Sub
+        If Not IsBankOperationAllowed(UserIndex) Then Exit Sub
         'User retira el item del slot
         Call UserRetiraItem(UserIndex, Slot, amount, slotdestino)
     End With
@@ -3945,7 +3962,24 @@ Private Sub HandleCommerceSell(ByVal UserIndex As Integer)
             Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareLocalizedChatOverHead(MSG_NOT_INTERESTED_IN_TRADING, NpcList(.flags.TargetNPC.ArrayIndex).Char.charindex, vbWhite))
             Exit Sub
         End If
-        'User compra el item del slot
+        'Only if in commerce mode....
+        If Not .flags.Comerciando Then
+            'Msg1137= No estas comerciando
+            Call WriteLocaleMsg(UserIndex, MSG_NO_COMERCIANDO_1137, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Call WriteCommerceEnd(UserIndex)
+            Exit Sub
+        End If
+        'No se puede comerciar con un NPC mientras se comercia con otro usuario
+        If IsValidUserRef(.ComUsu.DestUsu) Then
+            ' Msg759=Ya estas comerciando
+            Call WriteLocaleMsg(UserIndex, MSG_COMERCIANDO, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_SUBASTA)
+            Exit Sub
+        End If
+        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > MAX_COMMERCE_DISTANCE Then
+            Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Exit Sub
+        End If
+        'User vende el item del slot
         Call Comercio(eModoComercio.Venta, UserIndex, .flags.TargetNPC.ArrayIndex, Slot, amount)
     End With
     Exit Sub
@@ -3967,21 +4001,7 @@ Private Sub HandleBankDeposit(ByVal UserIndex As Integer)
         Slot = reader.ReadInt8()
         amount = reader.ReadInt16()
         slotdestino = reader.ReadInt8()
-        'Dead people can't commerce...
-        If .flags.Muerto = 1 Then
-            Call WriteLocaleMsg(UserIndex, MSG_MUERTO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-            Exit Sub
-        End If
-        'íEl target es un NPC valido?
-        If Not IsValidNpcRef(.flags.TargetNPC) Then Exit Sub
-        'íEl NPC puede comerciar?
-        If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then
-            Exit Sub
-        End If
-        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > 10 Then
-            Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
-            Exit Sub
-        End If
+        If Not IsBankOperationAllowed(UserIndex) Then Exit Sub
         'User deposita el item del slot rdata
         Call UserDepositaItem(UserIndex, Slot, amount, slotdestino)
     End With
@@ -4086,11 +4106,6 @@ Private Sub HandleUserCommerceOffer(ByVal UserIndex As Integer)
         Dim ElementalTags As Long
         Slot = reader.ReadInt8()
         amount = reader.ReadInt32()
-        If Slot <> FLAGORO Then
-            'Natural elemental tags are the one in the object
-            'User added elemental tags are the one in the user slots
-            ElementalTags = UserList(UserIndex).invent.Object(Slot).ElementalTags
-        End If
         'Is the commerce attempt valid??
         If Not IsValidUserRef(.ComUsu.DestUsu) Then
             Call FinComerciarUsu(UserIndex)
@@ -4104,6 +4119,11 @@ Private Sub HandleUserCommerceOffer(ByVal UserIndex As Integer)
         End If
         'If Amount is invalid, or slot is invalid and it's not gold, then ignore it.
         If ((Slot < 1 Or Slot > UserList(UserIndex).CurrentInventorySlots) And Slot <> FLAGORO) Or amount <= 0 Then Exit Sub
+        If Slot <> FLAGORO Then
+            'Natural elemental tags are the one in the object
+            'User added elemental tags are the one in the user slots
+            elementalTags = UserList(UserIndex).invent.Object(Slot).elementalTags
+        End If
         'Is the other player valid??
         If tUser < 1 Or tUser > MaxUsers Then Exit Sub
         'Is he still logged??
@@ -5050,7 +5070,12 @@ Private Sub HandleMeditate(ByVal UserIndex As Integer)
         Else
             .Char.FX = 0
         End If
-        Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessageMeditateToggle(.Char.charindex, .Char.FX, .pos.x, .pos.y))
+        If .flags.Meditando And .flags.Mimetizado <> e_EstadoMimetismo.Desactivado Then
+            Call SendData(SendTarget.ToIndex, UserIndex, PrepareMessageMeditateToggle(.Char.charindex, .Char.FX, .pos.x, .pos.y))
+            .Char.FX = 0
+        Else
+            Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessageMeditateToggle(.Char.charindex, .Char.FX, .pos.x, .pos.y))
+        End If
     End With
     Exit Sub
 HandleMeditate_Err:
@@ -5118,13 +5143,14 @@ HandleHeal_Err:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleHeal", Erl)
 End Sub
 
-''
-' Handles the "CommerceStart" message.
-'
-' @param    UserIndex The index of the user sending the message.
 Private Sub HandleCommerceStart(ByVal UserIndex As Integer)
     On Error GoTo HandleCommerceStart_Err
     With UserList(UserIndex)
+        If IsInChallengeFight(UserIndex) Then
+            ' Msg702=Acción no permitida.
+            Call WriteLocaleMsg(UserIndex, MSG_NO_ACCION_PERMITIDA, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Exit Sub
+        End If
         If IsInMapCarcelRestrictedArea(.pos) Then
             Call WriteLocaleMsg(UserIndex, MSG_CANNOT_TRADE_IN_JAIL, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja, vbNullString)
             Exit Sub
@@ -5178,7 +5204,6 @@ Private Sub HandleCommerceStart(ByVal UserIndex As Integer)
             End If
             'Is the other one dead??
             If UserList(.flags.TargetUser.ArrayIndex).flags.Muerto = 1 Then
-                Call FinComerciarUsu(.flags.TargetUser.ArrayIndex, True)
                 'Msg1166= ¡¡No podés comerciar con los muertos!!
                 Call WriteLocaleMsg(UserIndex, MSG_PODES_COMERCIAR_MUERTOS, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_SUBASTA)
                 Exit Sub
@@ -5191,7 +5216,6 @@ Private Sub HandleCommerceStart(ByVal UserIndex As Integer)
             End If
             'Check distance
             If .pos.Map <> UserList(.flags.TargetUser.ArrayIndex).pos.Map Or Distancia(UserList(.flags.TargetUser.ArrayIndex).pos, .pos) > 3 Then
-                Call FinComerciarUsu(.flags.TargetUser.ArrayIndex, True)
                 Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
             End If
@@ -5208,14 +5232,12 @@ Private Sub HandleCommerceStart(ByVal UserIndex As Integer)
             End If
             'Check if map is not safe
             If MapInfo(.pos.Map).Seguro = 0 Then
-                Call FinComerciarUsu(.flags.TargetUser.ArrayIndex, True)
                 'Msg1168= No se puede usar el comercio seguro en zona insegura.
                 Call WriteLocaleMsg(UserIndex, MSG_NO_PUEDE_USAR_COMERCIO_SEGURO_ZONA_INSEGURA, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
             End If
             'Is he already trading?? is it with me or someone else??
             If UserList(.flags.TargetUser.ArrayIndex).flags.Comerciando = True Then
-                Call FinComerciarUsu(.flags.TargetUser.ArrayIndex, True)
                 'Msg1169= No podés comerciar con el usuario en este momento.
                 Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_COMERCIAR_USUARIO_MOMENTO, e_TextChannel.TEXTCHANNEL_ECONOMY, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
@@ -5253,7 +5275,7 @@ Private Sub HandleBankStart(ByVal UserIndex As Integer)
         End If
         'Validate target NPC
         If IsValidNpcRef(.flags.TargetNPC) Then
-            If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > 6 Then
+            If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > BANK_OPEN_MAX_DISTANCE Then
                 Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
             End If
@@ -5510,11 +5532,11 @@ Private Sub HandleBankExtractGold(ByVal UserIndex As Integer)
             Exit Sub
         End If
         If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then Exit Sub
-        If Distancia(.pos, NpcList(.flags.TargetNPC.ArrayIndex).pos) > 10 Then
+        If Distancia(.pos, NpcList(.flags.TargetNPC.ArrayIndex).pos) > BANK_OPERATION_MAX_DISTANCE Then
             Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
-        If amount > 0 And amount <= .Stats.Banco Then
+        If Amount > 0 And Amount <= .Stats.Banco And .Stats.GLD <= MAX_LONG_VALUE - Amount Then
             .Stats.Banco = .Stats.Banco - amount
             .Stats.GLD = .Stats.GLD + amount
             Call WriteLocaleChatOverHead(UserIndex, MSG_TENES_MONEDAS_DE_ORO_EN_TU_CUENTA, .Stats.Banco, NpcList(.flags.TargetNPC.ArrayIndex).Char.charindex, vbWhite) ' Msg1418=Tenés ¬1 monedas de oro en tu cuenta.
@@ -5640,12 +5662,11 @@ Private Sub HandleBankDepositGold(ByVal UserIndex As Integer)
             Exit Sub
         End If
         If NpcList(.flags.TargetNPC.ArrayIndex).npcType <> e_NPCType.Banquero Then Exit Sub
-        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > 10 Then
+        If Distancia(NpcList(.flags.TargetNPC.ArrayIndex).pos, .pos) > BANK_OPERATION_MAX_DISTANCE Then
             Call WriteLocaleMsg(UserIndex, MSG_SACERDOTE_PUEDE_CURARTE_DEBIDO_DEMASIADO_LEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
-        If amount > 0 And amount <= .Stats.GLD Then
-            'substract first in case there is overflow we don't dup gold
+        If Amount > 0 And Amount <= .Stats.GLD And .Stats.Banco <= MAX_LONG_VALUE - Amount Then
             .Stats.GLD = .Stats.GLD - amount
             .Stats.Banco = .Stats.Banco + amount
             Call WriteLocaleChatOverHead(UserIndex, MSG_TENES_MONEDAS_DE_ORO_EN_TU_CUENTA, .Stats.Banco, NpcList(.flags.TargetNPC.ArrayIndex).Char.charindex, vbWhite) ' Msg1418=Tenés ¬1 monedas de oro en tu cuenta.
@@ -6022,10 +6043,15 @@ Private Sub HandleAcceptRoyalCouncilMember(ByVal UserIndex As Integer)
                 Call WriteLocaleMsg(UserIndex, MSG_USUARIO_OFFLINE_1197, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                 Exit Sub
             Else
+                If UserList(tUser.ArrayIndex).faccion.Status <> e_Facciones.Armada Then
+                    Call WriteLocaleMsg(UserIndex, MSG_NO_PERSONAJE_PERTENECE_ARMADA, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN_ARMADA)
+                    Exit Sub
+                End If
                 If UserList(tUser.ArrayIndex).GuildIndex > 0 Then
                     If GuildAlignmentIndex(UserList(tUser.ArrayIndex).GuildIndex) <> e_ALINEACION_GUILD.ALINEACION_ARMADA Then
                         'Msg1198= El miembro no puede ingresar al consejo porque forma parte de un clan que no es de la armada.
                         Call WriteLocaleMsg(UserIndex, MSG_NO_MIEMBRO_PUEDE_INGRESAR_CONSEJO_PORQUE_FORMA_PARTE_CLAN, e_TextChannel.TEXTCHANNEL_GUILD, e_FontTypeNames.FONTTYPE_GUILD)
+                        Exit Sub
                     End If
                 End If
                 Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_ACEPTADO_HONORABLE_CONSEJO_REAL_BANDERBILL, username, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN_ARMADA)) 'Msg1643=¬1 fue aceptado en el honorable Consejo Real de Banderbill.
@@ -6058,10 +6084,15 @@ Private Sub HandleAcceptChaosCouncilMember(ByVal UserIndex As Integer)
                 'Msg1199= Usuario offline
                 Call WriteLocaleMsg(UserIndex, MSG_USUARIO_OFFLINE_1199, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Else
+                If UserList(tUser.ArrayIndex).faccion.Status <> e_Facciones.Caos Then
+                    Call WriteLocaleMsg(UserIndex, MSG_NO_PERSONAJE_PERTENECE_LEGION, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_INFOBOLD)
+                    Exit Sub
+                End If
                 If UserList(tUser.ArrayIndex).GuildIndex > 0 Then
                     If GuildAlignmentIndex(UserList(tUser.ArrayIndex).GuildIndex) <> e_ALINEACION_GUILD.ALINEACION_CAOTICA Then
                         'Msg1200= El miembro no puede ingresar al concilio porque forma parte de un clan que no es caótico.
                         Call WriteLocaleMsg(UserIndex, MSG_NO_MIEMBRO_PUEDE_INGRESAR_CONCILIO_PORQUE_FORMA_PARTE_CLAN, e_TextChannel.TEXTCHANNEL_GUILD, e_FontTypeNames.FONTTYPE_GUILD)
+                        Exit Sub
                     End If
                 End If
                 Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_ACEPTADO_CONSEJO_LEGION_OSCURA, username, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CONSEJOCAOS)) 'Msg1644=¬1 fue aceptado en el Consejo de la Legión Oscura.
@@ -6089,11 +6120,20 @@ Private Sub HandleCouncilKick(ByVal UserIndex As Integer)
                 If PersonajeExiste(username) Then
                     'Msg1201= Usuario offline, echando de los consejos
                     Call WriteLocaleMsg(UserIndex, MSG_USUARIO_OFFLINE_ECHANDO_CONSEJOS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
-                    Dim Status As Integer
-                    Status = GetUserValue(LCase$(username), "status")
-                    Call EcharConsejoDatabase(username, IIf(Status = 4, 2, 3))
-                    'Msg1202= Usuario ¬1
-                    Call WriteLocaleMsg(UserIndex, MSG_USUARIO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, username)
+                    Dim councilStatus As Integer
+                    councilStatus = GetDBValue("user", "status", "name", LCase$(username))
+                    Select Case councilStatus
+                        Case e_Facciones.concilio
+                            Call EcharConsejoDatabase(username, e_Facciones.Caos)
+                            'Msg1202= Usuario ¬1
+                            Call WriteLocaleMsg(UserIndex, MSG_USUARIO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, username)
+                        Case e_Facciones.consejo
+                            Call EcharConsejoDatabase(username, e_Facciones.Armada)
+                            'Msg1202= Usuario ¬1
+                            Call WriteLocaleMsg(UserIndex, MSG_USUARIO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, username)
+                        Case Else
+                            Call WriteLocaleMsg(UserIndex, MSG_PERSONAJE_NO_ES_LIDER_FACCION, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja, username)
+                    End Select
                 Else
                     'Msg1203= No existe el personaje.
                     Call WriteLocaleMsg(UserIndex, MSG_NO_EXISTE_PERSONAJE, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
@@ -6105,12 +6145,13 @@ Private Sub HandleCouncilKick(ByVal UserIndex As Integer)
                         .Faccion.Status = e_Facciones.Armada
                         Call WarpUserChar(tUser.ArrayIndex, .pos.Map, .pos.x, .pos.y)
                         Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EXPULSADO_CONSEJO_REAL_BANDERBILL, username, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN_ARMADA))
-                    End If
-                    If .Faccion.Status = e_Facciones.concilio Then
+                    ElseIf .faccion.Status = e_Facciones.concilio Then
                         Call WriteLocaleMsg(tUser.ArrayIndex, MSG_SIDO_ECHADO_CONSEJO_LEGION_OSCURA, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_INFOBOLD)
                         .Faccion.Status = e_Facciones.Caos
                         Call WarpUserChar(tUser.ArrayIndex, .pos.Map, .pos.x, .pos.y)
                         Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EXPULSADO_CONSEJO_LEGION_OSCURA, username, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CONSEJOCAOS))
+                    Else
+                        Call WriteLocaleMsg(UserIndex, MSG_PERSONAJE_NO_ES_LIDER_FACCION, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja, username)
                     End If
                     Call RefreshCharStatus(tUser.ArrayIndex)
                 End With
@@ -6184,13 +6225,17 @@ Private Sub HandleChaosLegionKick(ByVal UserIndex As Integer)
             tUser = NameIndex(username)
             Call LogGM(GetUserRealName(UserIndex), "ECHO DEL CAOS A: " & username)
             If IsValidUserRef(tUser) Then
+                If UserList(tUser.ArrayIndex).faccion.Status <> e_Facciones.Caos And UserList(tUser.ArrayIndex).faccion.Status <> e_Facciones.concilio Then
+                    Call WriteLocaleMsg(UserIndex, MSG_NO_PERSONAJE_PERTENECE_LEGION, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_INFOBOLD)
+                    Exit Sub
+                End If
                 If UserList(tUser.ArrayIndex).GuildIndex > 0 Then
                     If GuildAlignmentIndex(UserList(tUser.ArrayIndex).GuildIndex) = e_ALINEACION_GUILD.ALINEACION_CAOTICA Then
                         Call m_EcharMiembroDeClan(UserIndex, UserList(tUser.ArrayIndex).Id)
                     End If
                 End If
+                Call ExpulsarFaccionCaos(tUser.ArrayIndex)
                 UserList(tUser.ArrayIndex).Faccion.Reenlistadas = MAX_FACTION_ENLISTMENTS + 1
-                UserList(tUser.ArrayIndex).Faccion.Status = e_Facciones.Criminal
                 UserList(tUser.ArrayIndex).Faccion.FactionScore = 0
                 Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EXPULSADO_LEGION_OSCURA_GLOBAL, username, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CRIMINAL_CAOS))
                 Call WriteLocaleMsg(UserIndex, MSG_EXPULSADO_FUERZAS_CAOS_PROHIBIDA_REENLISTADA, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CRIMINAL_CAOS, username)
@@ -6237,13 +6282,17 @@ Private Sub HandleRoyalArmyKick(ByVal UserIndex As Integer)
             tUser = NameIndex(username)
             Call LogGM(GetUserRealName(UserIndex), "ECHO DE LA REAL A: " & username)
             If IsValidUserRef(tUser) Then
+                If UserList(tUser.ArrayIndex).faccion.Status <> e_Facciones.Armada And UserList(tUser.ArrayIndex).faccion.Status <> e_Facciones.consejo Then
+                    Call WriteLocaleMsg(UserIndex, MSG_NO_PERSONAJE_PERTENECE_ARMADA, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN_ARMADA)
+                    Exit Sub
+                End If
                 If UserList(tUser.ArrayIndex).GuildIndex > 0 Then
                     If GuildAlignmentIndex(UserList(tUser.ArrayIndex).GuildIndex) = e_ALINEACION_GUILD.ALINEACION_ARMADA Then
                         Call m_EcharMiembroDeClan(UserIndex, UserList(tUser.ArrayIndex).Id)
                     End If
                 End If
+                Call ExpulsarFaccionReal(tUser.ArrayIndex)
                 UserList(tUser.ArrayIndex).Faccion.Reenlistadas = MAX_FACTION_ENLISTMENTS + 1
-                UserList(tUser.ArrayIndex).Faccion.Status = e_Facciones.Ciudadano
                 UserList(tUser.ArrayIndex).Faccion.FactionScore = 0
                 Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EXPULSADO_ARMADA_REAL_GLOBAL, username, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN_ARMADA))
                 Call WriteLocaleMsg(UserIndex, MSG_EXPULSADO_FUERZAS_REALES_PROHIBIDA_REENLISTADA, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN_ARMADA, username)
@@ -6263,7 +6312,8 @@ Private Sub HandleRoyalArmyKick(ByVal UserIndex As Integer)
                         Call WriteLocaleMsg(UserIndex, MSG_NO_PERSONAJE_PERTENECE_ARMADA, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN_ARMADA)
                     End If
                 Else
-                    'Msg1216= No existe el personaje.
+                    'Msg1203= No existe el personaje.
+                    Call WriteLocaleMsg(UserIndex, MSG_NO_EXISTE_PERSONAJE, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                 End If
             End If
         End If
@@ -6724,9 +6774,9 @@ Private Sub HandleCancelDuel(ByVal UserIndex As Integer)
     With UserList(UserIndex)
         reader.ReadInt16
         If .flags.SolicitudReto.Estado <> e_SolicitudRetoEstado.Libre Then
-            Call CancelarSolicitudReto(UserIndex, GetUserDisplayName(UserIndex) & " ha cancelado la solicitud.")
+            Call CancelarSolicitudReto(UserIndex, MSG_RETO_CANCELO_SOLICITUD, GetUserDisplayName(UserIndex))
         ElseIf IsValidUserRef(.flags.AceptoReto) Then
-            Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, GetUserDisplayName(UserIndex) & " ha cancelado su admisión.")
+            Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, MSG_RETO_CANCELO_ADMISION, GetUserDisplayName(UserIndex))
         End If
     End With
 End Sub
@@ -6734,7 +6784,7 @@ End Sub
 Private Sub HandleQuitDuel(ByVal UserIndex As Integer)
     With UserList(UserIndex)
         If .flags.EnReto Then
-            Call AbandonarReto(UserIndex)
+            Call AbandonarReto(UserIndex, False)
         End If
     End With
 End Sub
@@ -6863,6 +6913,7 @@ Private Sub HandleMoveItem(ByVal UserIndex As Integer)
                     .invent.Object(SlotViejo).ObjIndex = 0
                     .invent.Object(SlotViejo).amount = 0
                     .invent.Object(SlotViejo).Equipped = 0
+                    .invent.Object(SlotViejo).elementalTags = 0
                     'Cambiamos si alguno es un anillo
                     If .invent.EquippedRingAccesorySlot = SlotViejo Then
                         .invent.EquippedRingAccesorySlot = SlotNuevo
@@ -7031,6 +7082,7 @@ Private Sub HandleBovedaMoveItem(ByVal UserIndex As Integer)
         Dim Equipado2 As Boolean
         Dim Equipado3 As Boolean
         If SlotViejo > MAX_BANCOINVENTORY_SLOTS Or SlotNuevo > MAX_BANCOINVENTORY_SLOTS Or SlotViejo <= 0 Or SlotNuevo <= 0 Then Exit Sub
+        If Not IsBankOperationAllowed(UserIndex) Then Exit Sub
         Objeto.ObjIndex = UserList(UserIndex).BancoInvent.Object(SlotViejo).ObjIndex
         Objeto.amount = UserList(UserIndex).BancoInvent.Object(SlotViejo).amount
         Objeto.ElementalTags = UserList(UserIndex).BancoInvent.Object(SlotViejo).ElementalTags
@@ -7044,7 +7096,6 @@ Private Sub HandleBovedaMoveItem(ByVal UserIndex As Integer)
         Call UpdateBanUserInv(False, UserIndex, SlotViejo, "HandleBovedaMoveItem - slot viejo")
         Call UpdateBanUserInv(False, UserIndex, SlotNuevo, "HandleBovedaMoveItem - slot nuevo")
     End With
-    Exit Sub
     Exit Sub
 ErrHandler:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleBovedaMoveItem", Erl)
@@ -7515,10 +7566,13 @@ hErr:
 End Sub
 
 Private Sub HandleAbandonarGrupo(ByVal UserIndex As Integer)
-    'Author: Pablo Mercavides
     On Error GoTo HandleAbandonarGrupo_Err
     With UserList(UserIndex)
-        If UserList(UserIndex).Grupo.Lider.ArrayIndex = UserIndex Then
+        If Not .Grupo.EnGrupo Then
+            Call WriteLocaleMsg(UserIndex, MSG_NINGUN_GRUPO_2057, e_TextChannel.TEXTCHANNEL_GROUP, e_FontTypeNames.FONTTYPE_New_GRUPO)
+            Exit Sub
+        End If
+        If .Grupo.Lider.ArrayIndex = UserIndex Then
             Call FinalizarGrupo(UserIndex)
         Else
             Call SalirDeGrupo(UserIndex)
@@ -7684,6 +7738,7 @@ Private Sub HandleCompletarViaje(ByVal UserIndex As Integer)
             Call WriteLocaleMsg(UserIndex, MSG_MUERTO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
             Exit Sub
         End If
+        If .flags.EnReto Then Exit Sub
         If Not IsValidNpcRef(.flags.TargetNPC) Then Exit Sub
         Dim NpcIndex As Integer
         NpcIndex = .flags.TargetNPC.ArrayIndex
@@ -7754,36 +7809,77 @@ End Sub
 
 Public Sub HandleQuestAccept(ByVal UserIndex As Integer)
     On Error GoTo HandleQuestAccept_Err
-    '$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
-    'Maneja el evento de aceptar una quest.
-    'Last modified: 31/01/2010 by Amraphen
-    '$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
-    Dim NpcIndex  As Integer
-    Dim QuestSlot As Byte
-    Dim Indice    As Byte
-    Dim tmpIndex  As Integer
+    Dim NpcIndex   As Integer
+    Dim QuestSlot  As Byte
+    Dim Indice     As Byte
+    Dim tmpIndex   As Integer
+    Dim tmpQuest   As t_Quest
+    Dim OpenByObj  As Boolean
+    Dim validCount As Integer
+    Dim k          As Integer
+
     Indice = reader.ReadInt8
-    If Not IsValidNpcRef(UserList(UserIndex).flags.TargetNPC) And UserList(UserIndex).flags.QuestOpenByObj = False Then Exit Sub
-    NpcIndex = UserList(UserIndex).flags.TargetNPC.ArrayIndex
-    Dim tmpQuest As t_Quest
-    'npc or item quest
-    If NpcIndex > 0 Then
-        'npc handled quest
-        tmpQuest = QuestList(NpcList(NpcIndex).QuestNumber(Indice))
-        tmpIndex = NpcList(NpcIndex).QuestNumber(Indice)
-    Else
-        'item handled quest
+
+    OpenByObj = UserList(UserIndex).flags.QuestOpenByObj
+    UserList(UserIndex).flags.QuestOpenByObj = False
+
+    If OpenByObj Then
+        'Quest por objeto: se ignora el TargetNPC
+        NpcIndex = 0
         tmpIndex = UserList(UserIndex).flags.QuestNumber
-        tmpQuest = QuestList(tmpIndex)
+
+        'El objeto tiene que seguir en el slot y corresponder a esta quest
+        Dim itemSlot As Byte
+        itemSlot = UserList(UserIndex).flags.QuestItemSlot
+
+        If itemSlot < 1 Or itemSlot > MAX_INVENTORY_SLOTS Then Exit Sub
+
+        With UserList(UserIndex).invent.Object(itemSlot)
+            If .ObjIndex <= 0 Or .Amount <= 0 Then Exit Sub
+            If ObjData(.ObjIndex).OBJType <> e_OBJType.OtQuest Then Exit Sub
+            If ObjData(.ObjIndex).QuestId <> tmpIndex Then Exit Sub
+        End With
+    Else
+        'Quest por NPC
+        If Not IsValidNpcRef(UserList(UserIndex).flags.TargetNPC) Then Exit Sub
+        NpcIndex = UserList(UserIndex).flags.TargetNPC.ArrayIndex
+        If NpcIndex <= 0 Then Exit Sub
+
+        'Indice es la posicion en la lista filtrada que se envio al cliente
+        tmpIndex = 0
+        validCount = 0
+        For k = 1 To NpcList(NpcIndex).NumQuest
+            If IsQuestIndexValid(NpcList(NpcIndex).QuestNumber(k)) Then
+                validCount = validCount + 1
+                If validCount = Indice Then
+                    tmpIndex = NpcList(NpcIndex).QuestNumber(k)
+                    Exit For
+                End If
+            End If
+        Next k
+
+        If tmpIndex = 0 Then Exit Sub
     End If
+
+    If tmpIndex < LBound(QuestList) Or tmpIndex > UBound(QuestList) Then
+        Call TraceError(0, "QuestNumber invalido: " & tmpIndex, "Protocol.HandleQuestAccept", 0)
+        Exit Sub
+    End If
+
+    tmpQuest = QuestList(tmpIndex)
+
     If Not ModQuest.CanUserAcceptQuest(UserIndex, NpcIndex, tmpIndex, tmpQuest) Then
         Exit Sub
     End If
+
     QuestSlot = FreeQuestSlot(UserIndex)
     If QuestSlot = 0 Then
-        Call WriteLocaleChatOverHead(UserIndex, MSG_DEBES_COMPLETAR_LAS_MISIONES_EN_CURSO_PARA_PODER_ACEPTAR_MAS_MISIONES, vbNullString, NpcList(NpcIndex).Char.charindex, vbYellow)  ' Msg1417=Debes completar las misiones en curso para poder aceptar más misiones.
+        If NpcIndex > 0 Then
+            Call WriteLocaleChatOverHead(UserIndex, MSG_DEBES_COMPLETAR_LAS_MISIONES_EN_CURSO_PARA_PODER_ACEPTAR_MAS_MISIONES, vbNullString, NpcList(NpcIndex).Char.charindex, vbYellow)  ' Msg1417=Debes completar las misiones en curso para poder aceptar más misiones.
+        End If
         Exit Sub
     End If
+
     'Agregamos la quest.
     With UserList(UserIndex).QuestStats.Quests(QuestSlot)
         .QuestIndex = tmpIndex
@@ -7877,6 +7973,7 @@ Private Sub HandleConsulta(ByVal UserIndex As Integer)
     'Habilita/Deshabilita el modo consulta.
     'Agrego validaciones.
     'No se hace visible en los clientes si estaba navegando (porque ya lo estaba).
+    On Error GoTo ErrHandler
     Dim UserConsulta As t_UserReference
     With UserList(UserIndex)
         Dim Nick As String
@@ -7892,7 +7989,9 @@ Private Sub HandleConsulta(ByVal UserIndex As Integer)
                 Exit Sub
             End If
             'Si el gm es Consejero y el usuario esta en zona insegura, no puede ir
-            If (.flags.Privilegios And e_PlayerType.Consejero) <> 0 And MapInfo(UserList(UserConsulta.ArrayIndex).pos.Map).Seguro = 0 Then
+            If (.flags.Privilegios And e_PlayerType.Consejero) <> 0 And _
+                (.flags.Privilegios And (e_PlayerType.SemiDios Or e_PlayerType.Dios Or e_PlayerType.Admin)) = 0 And _
+                MapInfo(UserList(UserConsulta.ArrayIndex).pos.map).Seguro = 0 Then
                 'Msg2165=El usuario ¬1 se encuentra en zona insegura, no puedes acercarte a él.
                 Call WriteLocaleMsg(UserIndex, MSG_NO_USUARIO_ENCUENTRA_ZONA_INSEGURA_PUEDES_ACERCARTE, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja, Nick)
                 Exit Sub
@@ -7912,6 +8011,12 @@ Private Sub HandleConsulta(ByVal UserIndex As Integer)
         If EsGM(UserConsulta.ArrayIndex) Then
             'Msg1267= No puedes iniciar el modo consulta con otro administrador.
             Call WriteLocaleMsg(UserIndex, MSG_NO_PUEDES_INICIAR_MODO_CONSULTA_OTRO_ADMINISTRADOR, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+            Exit Sub
+        End If
+        ' No se inicia una consulta con alguien en reto: congelaría la pelea hasta el timeout
+        If Not UserList(UserConsulta.ArrayIndex).flags.EnConsulta And UserList(UserConsulta.ArrayIndex).flags.EnReto Then
+            ' Msg702=Acción no permitida.
+            Call WriteLocaleMsg(UserIndex, MSG_NO_ACCION_PERMITIDA, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
         ' Si ya estaba en consulta, termina la consulta
@@ -7993,10 +8098,12 @@ Private Sub HandleSeguroResu(ByVal UserIndex As Integer)
 End Sub
 
 Private Sub HandleLegionarySecure(ByVal UserIndex As Integer)
-    With UserList(UserIndex)
-        .flags.LegionarySecure = Not .flags.LegionarySecure
-        Call WriteLegionarySecure(UserIndex, .flags.LegionarySecure)
-    End With
+    On Error GoTo HandleLegionarySecure_Err
+    ' Seguro legionario deshabilitado: el servidor lo mantiene siempre activo y no acepta cambios del cliente.
+    UserList(UserIndex).flags.LegionarySecure = True
+    Exit Sub
+HandleLegionarySecure_Err:
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleLegionarySecure", Erl)
 End Sub
 
 Private Sub HandleCuentaExtractItem(ByVal UserIndex As Integer)
@@ -8255,6 +8362,7 @@ Private Sub HandleAddItemCrafting(ByVal UserIndex As Integer)
         If .flags.Crafteando = 0 Then Exit Sub
         If InvSlot < 1 Or InvSlot > .CurrentInventorySlots Then Exit Sub
         If .invent.Object(InvSlot).ObjIndex = 0 Then Exit Sub
+        If .invent.Object(InvSlot).elementalTags <> 0 Then Exit Sub
         If CraftSlot < 1 Then
             For CraftSlot = 1 To MAX_SLOTS_CRAFTEO
                 If .CraftInventory(CraftSlot) = 0 Then
@@ -8304,7 +8412,9 @@ Private Sub HandleRemoveItemCrafting(ByVal UserIndex As Integer)
         ElseIf InvSlot <= .CurrentInventorySlots Then
             If .invent.Object(InvSlot).ObjIndex = 0 Then
                 .invent.Object(InvSlot).ObjIndex = .CraftInventory(CraftSlot)
-            ElseIf .invent.Object(InvSlot).ObjIndex <> .CraftInventory(CraftSlot) Then
+                .invent.Object(InvSlot).elementalTags = 0
+                .invent.NroItems = .invent.NroItems + 1
+            ElseIf .invent.Object(InvSlot).ObjIndex <> .CraftInventory(CraftSlot) Or .invent.Object(InvSlot).elementalTags <> 0 Then
                 Exit Sub
             End If
             .invent.Object(InvSlot).amount = .invent.Object(InvSlot).amount + 1
@@ -8340,6 +8450,7 @@ Private Sub HandleAddCatalyst(ByVal UserIndex As Integer)
         If .CraftCatalyst.ObjIndex <> 0 Then Exit Sub
         .CraftCatalyst.ObjIndex = .invent.Object(Slot).ObjIndex
         .CraftCatalyst.amount = .invent.Object(Slot).amount
+        .CraftCatalyst.elementalTags = .invent.Object(Slot).elementalTags
         Call QuitarUserInvItem(UserIndex, Slot, GetMaxInvOBJ())
         Call UpdateUserInv(False, UserIndex, Slot)
         If .CraftResult Is Nothing Then
@@ -8366,7 +8477,9 @@ Private Sub HandleRemoveCatalyst(ByVal UserIndex As Integer)
         ElseIf Slot <= .CurrentInventorySlots Then
             If .invent.Object(Slot).ObjIndex = 0 Then
                 .invent.Object(Slot).ObjIndex = .CraftCatalyst.ObjIndex
-            ElseIf .invent.Object(Slot).ObjIndex <> .CraftCatalyst.ObjIndex Then
+                .invent.Object(Slot).elementalTags = .CraftCatalyst.elementalTags
+                .invent.NroItems = .invent.NroItems + 1
+            ElseIf .invent.Object(Slot).ObjIndex <> .CraftCatalyst.ObjIndex Or .invent.Object(Slot).elementalTags <> .CraftCatalyst.elementalTags Then
                 Exit Sub
             End If
             .invent.Object(Slot).amount = .invent.Object(Slot).amount + .CraftCatalyst.amount
@@ -8374,6 +8487,7 @@ Private Sub HandleRemoveCatalyst(ByVal UserIndex As Integer)
         End If
         .CraftCatalyst.ObjIndex = 0
         .CraftCatalyst.amount = 0
+        .CraftCatalyst.elementalTags = 0
         If .CraftResult Is Nothing Then
             Call WriteCraftingCatalyst(UserIndex, 0, 0, 0)
         Else
@@ -8524,6 +8638,8 @@ Private Sub HandleRomperCania(ByVal UserIndex As Integer)
     Dim shouldBreak As Boolean
 
     With UserList(UserIndex)
+        .flags.PescandoEspecial = False
+        .Stats.NumObj_PezEspecial = 0
         obj.ObjIndex = .invent.EquippedWorkingToolObjIndex
         caniaOld = .invent.EquippedWorkingToolObjIndex
         obj.amount = 1
@@ -8636,6 +8752,7 @@ Private Sub HandleDeleteItem(ByVal UserIndex As Integer)
                 .invent.Object(Slot).amount = 0
                 .invent.Object(Slot).Equipped = 0
                 .invent.Object(Slot).ObjIndex = 0
+                .invent.Object(Slot).elementalTags = 0
                 Call UpdateUserInv(False, UserIndex, Slot)
                 'Msg1287= Objeto eliminado correctamente.
                 Call WriteLocaleMsg(UserIndex, MSG_OBJETO_ELIMINADO_CORRECTAMENTE, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
@@ -8664,6 +8781,8 @@ Public Sub HandleActionOnGroupFrame(ByVal UserIndex As Integer)
     With UserList(UserIndex)
         If Not .Grupo.EnGrupo Then Exit Sub
         If Not IsFeatureEnabled("target_group_frames") Then Exit Sub
+        If TargetGroupMember = 0 Then Exit Sub
+        If Not IsValidUserRef(.Grupo.Lider) Then Exit Sub
         If UserList(.Grupo.Lider.ArrayIndex).Grupo.CantidadMiembros < TargetGroupMember Then Exit Sub
         If Not IsValidUserRef(UserList(.Grupo.Lider.ArrayIndex).Grupo.Miembros(TargetGroupMember)) Then Exit Sub
         If UserList(.Grupo.Lider.ArrayIndex).Grupo.Miembros(TargetGroupMember).ArrayIndex = UserIndex Then Exit Sub
@@ -8860,7 +8979,12 @@ Public Function HandleStartAutomatedAction(ByVal UserIndex As Integer)
             End If
         Case Else
     End Select
+    Dim wasAlreadyFishing As Boolean
+    wasAlreadyFishing = UserList(UserIndex).AutomatedAction.IsActive And UserList(UserIndex).AutomatedAction.skill = e_Skill.Pescar
     Call StartAutomatedAction(x, y, skill, UserIndex)
+    If skill = e_Skill.Pescar And Not wasAlreadyFishing Then
+        Call WriteLocaleMsg(UserIndex, MSG_HAS_COMENZADO_A_PESCAR, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+    End If
     Exit Function
 HandleStartAutomatedAction_Err:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleStartAutomatedAction", Erl)

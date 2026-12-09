@@ -920,6 +920,8 @@ Public Sub UsuarioAtacaNpc(ByVal UserIndex As Integer, ByVal NpcIndex As Integer
         Exit Sub
     End If
     Call AllMascotasAtacanNPC(NpcIndex, UserIndex)
+    ' Msg654=Pierdes el efecto del mimetismo.
+    Call EndMimetism(UserIndex, MSG_PIERDES_EFECTO_MIMETISMO)
     If UserList(UserIndex).flags.invisible = 0 Then Call NPCAtacado(NpcIndex, UserIndex)
     Call EffectsOverTime.TargetWillAttack(UserList(UserIndex).EffectOverTime, NpcIndex, eNpc, e_phisical)
     If UserImpactoNpc(UserIndex, NpcIndex, aType) Then
@@ -954,10 +956,6 @@ Public Sub UsuarioAtacaNpc(ByVal UserIndex As Integer, ByVal NpcIndex As Integer
         If Not IsSet(NpcList(NpcIndex).flags.StatusMask, eTaunted) And (Not IsValidUserRef(NpcList(NpcIndex).TargetUser) Or NpcList(NpcIndex).TargetUser.ArrayIndex <> UserIndex) _
                 Then
             Call SetUserRef(NpcList(NpcIndex).TargetUser, UserIndex)
-        End If
-        ' Si te mimetizaste en forma de bicho y le pegas al chobi, el chobi te va a pegar.
-        If UserList(UserIndex).flags.Mimetizado = e_EstadoMimetismo.FormaBicho Then
-            UserList(UserIndex).flags.Mimetizado = e_EstadoMimetismo.FormaBichoSinProteccion
         End If
         ' Resta la vida del NPC
         Call UserDamageNpc(UserIndex, NpcIndex, aType)
@@ -1564,12 +1562,6 @@ DesequiparObjetoDeUnGolpe_Err:
 End Sub
 
 Sub UsuarioAtacadoPorUsuario(ByVal attackerIndex As Integer, ByVal VictimIndex As Integer)
-    '***************************************************
-    'Autor: Unknown
-    'Last Modification: 10/01/08
-    'Last Modified By: Lucas Tavolaro Ortiz (Tavo)
-    ' 10/01/2008: Tavo - Se cancela la salida del juego si el user esta saliendo
-    '***************************************************
     On Error GoTo UsuarioAtacadoPorUsuario_Err
     'Si la victima esta saliendo se cancela la salida
     Call CancelExit(VictimIndex)
@@ -1579,7 +1571,6 @@ Sub UsuarioAtacadoPorUsuario(ByVal attackerIndex As Integer, ByVal VictimIndex A
         Call SendData(SendTarget.ToPCAliveArea, VictimIndex, PrepareMessageMeditateToggle(UserList(VictimIndex).Char.charindex, 0))
     End If
     If PeleaSegura(attackerIndex, VictimIndex) Then Exit Sub
-    Dim EraCriminal As Byte
     UserList(VictimIndex).Counters.EnCombate = IntervaloEnCombate
     UserList(attackerIndex).Counters.EnCombate = IntervaloEnCombate
     'Si es ciudadano
@@ -1588,13 +1579,6 @@ Sub UsuarioAtacadoPorUsuario(ByVal attackerIndex As Integer, ByVal VictimIndex A
             Call VolverCriminal(attackerIndex)
         End If
     End If
-    EraCriminal = Status(attackerIndex)
-    If EraCriminal = 2 And Status(attackerIndex) < 2 Then
-        Call RefreshCharStatus(attackerIndex)
-    ElseIf EraCriminal < 2 And Status(attackerIndex) = 2 Then
-        Call RefreshCharStatus(attackerIndex)
-    End If
-    If Status(attackerIndex) = e_Facciones.Caos Then If UserList(attackerIndex).Faccion.Status = e_Facciones.Armada Then Call ExpulsarFaccionReal(attackerIndex)
     Call AllMascotasAtacanUser(VictimIndex, attackerIndex)
     Call AllMascotasAtacanUser(attackerIndex, VictimIndex)
     Exit Sub
@@ -1604,12 +1588,7 @@ End Sub
 
 Public Function PuedeAtacar(ByVal attackerIndex As Integer, ByVal VictimIndex As Integer) As Boolean
     On Error GoTo PuedeAtacar_Err
-    '***************************************************
-    'Autor: Unknown
-    'Last Modification: 24/01/2007
-    'Returns true if the AttackerIndex is allowed to attack the VictimIndex.
-    '24/01/2007 Pablo (ToxicWaste) - Ordeno todo y agrego situacion de Defensa en ciudad Armada y Caos.
-    '***************************************************
+
     Dim t    As e_Trigger6
     Dim rank As Integer
     'MUY importante el orden de estos "IF"...
@@ -1627,10 +1606,22 @@ Public Function PuedeAtacar(ByVal attackerIndex As Integer, ByVal VictimIndex As
             Exit Function
         End If
     End If
+    If IsInChallengeCountdown(attackerIndex) Or IsInChallengeCountdown(VictimIndex) Then
+        'Msg1044= No podés atacar en este momento.
+        Call WriteLocaleMsg(attackerIndex, MSG_NO_PODES_ATACAR_EN_ESTE_MOMENTO, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_FIGHT)
+        PuedeAtacar = False
+        Exit Function
+    End If
     'No podes atacar a alguien muerto
     If UserList(VictimIndex).flags.Muerto = 1 Then
         'Msg1045= No podés atacar a un espiritu.
         Call WriteLocaleMsg(attackerIndex, MSG_NO_PODES_ATACAR_A_UN_ESPIRITU, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_FIGHT)
+        PuedeAtacar = False
+        Exit Function
+    End If
+    If AreChallengeTeammates(attackerIndex, VictimIndex) Then
+        'Msg1051= No podes atacar un miembro de tu equipo.
+        Call WriteLocaleMsg(attackerIndex, MSG_NO_PODES_ATACAR_UN_MIEMBRO_DE_TU_EQUIPO, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_FIGHT)
         PuedeAtacar = False
         Exit Function
     End If
@@ -2022,45 +2013,6 @@ Function GetExpPenalty(ByVal UserIndex As Integer, ByVal NpcIndex As Integer, De
 GetExpPenalty_Err:
     Call TraceError(Err.Number, Err.Description, "SistemaCombate.GetExpPenalty", Erl)
 End Function
-
-Private Sub CalcularDarOroGrupal(ByVal UserIndex As Integer, ByVal GiveGold As Long)
-    On Error GoTo CalcularDarOroGrupal_Err
-    '***************************************************
-    'Autor: Nacho (Integer)
-    'Last Modification: 03/09/06 Nacho
-    'Reescribi gran parte del Sub
-    'Ahora, da toda la experiencia del npc mientras este vivo.
-    '***************************************************
-    Dim OroDar As Long
-    OroDar = GiveGold * SvrConfig.GetValue("GoldMult")
-    Dim orobackup As Long
-    orobackup = OroDar
-    Dim i     As Byte
-    Dim Index As Byte
-    Dim Lider As Integer
-    Lider = UserList(UserIndex).Grupo.Lider.ArrayIndex
-    OroDar = OroDar / UserList(UserList(UserIndex).Grupo.Lider.ArrayIndex).Grupo.CantidadMiembros
-    For i = 1 To UserList(Lider).Grupo.CantidadMiembros
-        If IsValidUserRef(UserList(Lider).Grupo.Miembros(i)) Then
-            Index = UserList(Lider).Grupo.Miembros(i).ArrayIndex
-            If UserList(Index).flags.Muerto = 0 Then
-                If UserList(UserIndex).pos.Map = UserList(Index).pos.Map Then
-                    If OroDar > 0 Then
-                        Call VigiaFuente(Index, "npc_muerte")  ' E2 vigia (modVigia)
-                        UserList(Index).Stats.GLD = UserList(Index).Stats.GLD + OroDar
-                        If UserList(Index).ChatCombate = 1 Then
-                            Call WriteLocaleMsg(Index, MSG_GROUP_GOLD_REWARD, e_TextChannel.TEXTCHANNEL_GROUP, e_FontTypeNames.FONTTYPE_New_GRUPO, PonerPuntos(OroDar)) ' Msg1780=¡El grupo ha ganado ¬1 monedas de oro!
-                        End If
-                        Call WriteUpdateGold(Index)
-                    End If
-                End If
-            End If
-        End If
-    Next i
-    Exit Sub
-CalcularDarOroGrupal_Err:
-    Call TraceError(Err.Number, Err.Description, "SistemaCombate.CalcularDarOroGrupal", Erl)
-End Sub
 
 Public Function TriggerZonaPelea(ByVal Origen As Integer, ByVal Destino As Integer) As e_Trigger6
     On Error GoTo ErrHandler

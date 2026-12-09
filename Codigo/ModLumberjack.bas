@@ -48,7 +48,7 @@ Public Sub ChopWood(ByVal UserIndex As Integer)
             Else
                 MiObj.amount = RandomNumber(1, 2)
             End If
-            MiObj.amount = MiObj.amount * SvrConfig.GetValue("RecoleccionMult")
+            MiObj.Amount = MiObj.Amount * GetGatheringMultiplier()
             If ObjData(MapData(.AutomatedAction.x, .AutomatedAction.y, .pos.Map).ObjInfo.ObjIndex).Elfico = 1 Then
                 MiObj.ObjIndex = ElvenWood
             ElseIf ObjData(MapData(.AutomatedAction.x, .AutomatedAction.y, .pos.Map).ObjInfo.ObjIndex).Pino = 1 Then

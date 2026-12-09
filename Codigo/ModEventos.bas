@@ -406,3 +406,15 @@ Public Sub IniciarEvento(ByVal Tipo As TipoEvento, ByVal data As Variant)
             Call IniciarInvasion(data)
     End Select
 End Sub
+' Official 210c286a: tala, mineria y pesca read the gathering multiplier from here. In AO20 the multiplier events
+' (plan 2026-12-03-eventos-multiplicadores) already scale SvrConfig "RecoleccionMult" while they last, so the
+' combined value is the setting itself; multiplying again by the event would double it.
+Public Function GetGatheringMultiplier() As Double
+    On Error GoTo GetGatheringMultiplier_Err
+    GetGatheringMultiplier = SvrConfig.GetValue("RecoleccionMult")
+    If GetGatheringMultiplier <= 0 Then GetGatheringMultiplier = 1
+    Exit Function
+GetGatheringMultiplier_Err:
+    Call TraceError(Err.Number, Err.Description, "ModEventos.GetGatheringMultiplier", Erl)
+    GetGatheringMultiplier = 1
+End Function

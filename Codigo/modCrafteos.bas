@@ -89,6 +89,7 @@ Public Sub ReturnCraftingItems(ByVal UserIndex As Integer)
             End If
             .CraftCatalyst.ObjIndex = 0
             .CraftCatalyst.amount = 0
+            .CraftCatalyst.elementalTags = 0
         End If
         Set .CraftResult = Nothing
     End With
@@ -151,8 +152,14 @@ Public Sub DoCraftItem(ByVal UserIndex As Integer)
                 .CraftInventory(i) = 0
                 Call WriteCraftingItem(UserIndex, i, 0)
             Next
-            .CraftCatalyst.amount = .CraftCatalyst.amount - 1
-            If .CraftCatalyst.amount <= 0 Then .CraftCatalyst.ObjIndex = 0
+            If .CraftCatalyst.ObjIndex <> 0 Then
+                .CraftCatalyst.Amount = .CraftCatalyst.Amount - 1
+                If .CraftCatalyst.Amount <= 0 Then
+                    .CraftCatalyst.ObjIndex = 0
+                    .CraftCatalyst.Amount = 0
+                    .CraftCatalyst.elementalTags = 0
+                End If
+            End If
             Call WriteCraftingCatalyst(UserIndex, .CraftCatalyst.ObjIndex, .CraftCatalyst.amount, 0)
             Set .CraftResult = Nothing
             Call WriteCraftingResult(UserIndex, 0)

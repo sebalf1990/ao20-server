@@ -1802,6 +1802,8 @@ Sub NPCAtacado(ByVal NpcIndex As Integer, ByVal UserIndex As Integer, Optional B
     '  El usuario pierde la protección
     UserList(UserIndex).Counters.TiempoDeInmunidad = 0
     UserList(UserIndex).flags.Inmunidad = 0
+    ' Msg654=Pierdes el efecto del mimetismo.
+    Call EndMimetism(UserIndex, MSG_PIERDES_EFECTO_MIMETISMO)
     'Guardamos el usuario que ataco el npc.
     If Not IsSet(NpcList(NpcIndex).flags.StatusMask, eTaunted) And NpcList(NpcIndex).Movement <> Estatico And NpcList(NpcIndex).flags.AttackedFirstBy = vbNullString Then
         Call SetUserRef(NpcList(NpcIndex).TargetUser, UserIndex)
@@ -1957,7 +1959,10 @@ Sub UserDie(ByVal UserIndex As Integer)
         If Not HungerThirstStaminaDisabled Then Call WriteUpdateSta(UserIndex)
         Call ClearAttackerNpc(UserIndex)
         '<< Guardar o matar mascotas >>
-        Call HandleUserPetsOnDeath(UserIndex)
+        ' En un reto las mascotas esperan afuera: morir en una ronda no las mata ni las descuenta
+        If Not .flags.EnReto Then
+            Call HandleUserPetsOnDeath(UserIndex)
+        End If
         ' Plan 05.002 wave 9: no inventory drop on an event map. The live scenario is
         ' queried (same helper as wave 7) instead of writing MapInfo().DropItems, so there is
         ' no state to restore if the scenario dies without Reset/CloseScenario.
@@ -1986,7 +1991,7 @@ Sub UserDie(ByVal UserIndex As Integer)
         Call Desequipar(UserIndex, .invent.EquippedRingAccesorySlot)
         'desequipar montura
         If .flags.Montado > 0 Then
-            Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
+            Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, True)
         End If
         ' << Reseteamos los posibles FX sobre el personaje >>
         If .Char.loops = INFINITE_LOOPS Then
@@ -2452,7 +2457,7 @@ Sub WarpUserChar(ByVal UserIndex As Integer, ByVal Map As Integer, ByVal x As In
             MapData(x, y, Map).trigger <> e_Trigger.ONLY_PATREON_TILE And _
             MapData(x, y, Map).trigger <> e_Trigger.VALIDOPUENTE) Then
             If .flags.Montado > 0 Then
-                Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
+                Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, True)
             End If
         End If
     End With
@@ -2532,12 +2537,9 @@ Sub VolverCriminal(ByVal UserIndex As Integer)
     On Error GoTo VolverCriminal_Err
     With UserList(UserIndex)
         If MapData(.pos.x, .pos.y, .pos.Map).trigger = 6 Then Exit Sub
-        If .flags.Privilegios And (e_PlayerType.User Or e_PlayerType.Consejero) Then
-            If .Faccion.Status = e_Facciones.Armada Then
-                '  NUNCA debería pasar, pero dejo un log por si las...
-                Call TraceError(111, "Un personaje de la Armada Real atacó un ciudadano.", "UsUaRiOs.VolverCriminal")
-                'Call ExpulsarFaccionReal(UserIndex)
-            End If
+        If .faccion.Status = e_Facciones.Armada Or .faccion.Status = e_Facciones.consejo Then
+            Call LogEjercitoReal(.Name & " fue expulsado por volverse criminal el " & Date & " siendo nivel " & .Stats.ELV)
+            Call ExpulsarFaccionReal(UserIndex)
         End If
         If .Faccion.Status = e_Facciones.Caos Or .Faccion.Status = e_Facciones.concilio Then Exit Sub
         If .Faccion.Status = e_Facciones.Ciudadano Then
@@ -2620,7 +2622,8 @@ Private Sub WarpMascotas(ByVal UserIndex As Integer)
     Dim MascotaQuitada   As Boolean
     Dim ElementalQuitado As Boolean
     Dim SpawnInvalido    As Boolean
-    PermiteMascotas = MapInfo(UserList(UserIndex).pos.Map).NoMascotas = False
+    ' En un reto las mascotas esperan afuera, igual que en un mapa sin mascotas
+    PermiteMascotas = (MapInfo(UserList(UserIndex).pos.map).NoMascotas = False) And Not UserList(UserIndex).flags.EnReto
     For i = 1 To MAXMASCOTAS
         Index = UserList(UserIndex).MascotasIndex(i).ArrayIndex
         If IsValidNpcRef(UserList(UserIndex).MascotasIndex(i)) Then
@@ -2713,6 +2716,7 @@ Sub MoveUserToSide(ByVal UserIndex As Integer, ByVal Heading As e_Heading)
         If MoveUserChar(UserIndex, Heading) Then
             ' Le aviso al usuario que fue movido
             Call WriteForceCharMove(UserIndex, Heading)
+            Call BroadcastMemberPosition(UserIndex)
             Exit Sub
         End If
         ' Si falló, intento moverlo para el lado opuesto
@@ -2720,6 +2724,7 @@ Sub MoveUserToSide(ByVal UserIndex As Integer, ByVal Heading As e_Heading)
         If MoveUserChar(UserIndex, Heading) Then
             ' Le aviso al usuario que fue movido
             Call WriteForceCharMove(UserIndex, Heading)
+            Call BroadcastMemberPosition(UserIndex)
             Exit Sub
         End If
         ' Si ambos fallan, entonces lo dejo en la posición válida más cercana
@@ -2967,12 +2972,16 @@ Public Function CanHelpUser(ByVal UserIndex As Integer, ByVal targetUserIndex As
                 CanHelpUser = eOposingFaction
                 Exit Function
             ElseIf TargetStatus = e_Facciones.Criminal Then
+                If Status(UserIndex) = e_Facciones.Armada Or Status(UserIndex) = e_Facciones.consejo Then
+                    CanHelpUser = eOposingFaction
+                    Exit Function
+                End If
                 If UserList(UserIndex).flags.Seguro Then
                     CanHelpUser = eCantHelpCriminal
                 Else
                     If UserList(UserIndex).GuildIndex > 0 Then
                         'Si el clan es de alineación ciudadana.
-                        If GuildAlignmentIndex(UserList(UserIndex).GuildIndex) = e_ALINEACION_GUILD.ALINEACION_CIUDADANA Then
+                        If GuildAlignmentIndex(UserList(UserIndex).GuildIndex) = e_ALINEACION_GUILD.ALINEACION_CIUDADANA Or GuildAlignmentIndex(UserList(UserIndex).GuildIndex) = e_ALINEACION_GUILD.ALINEACION_ARMADA Then
                             'No lo dejo resucitarlo
                             CanHelpUser = eCantHelpCriminalClanRules
                             Exit Function
@@ -3082,6 +3091,14 @@ Public Function CanAttackUser(ByVal attackerIndex As Integer, _
             CanAttackUser = e_AttackInteractionResult.eFightActive
             Exit Function
         End If
+    End If
+    If IsInChallengeCountdown(attackerIndex) Or IsInChallengeCountdown(TargetIndex) Then
+        CanAttackUser = e_AttackInteractionResult.eFightActive
+        Exit Function
+    End If
+    If AreChallengeTeammates(attackerIndex, TargetIndex) Then
+        CanAttackUser = e_AttackInteractionResult.eSameTeam
+        Exit Function
     End If
     ' Plan 27.001 (05.002 wave 7): twin of the SistemaCombate.PuedeAtacar gate. This one covers
     ' position AoE, DoTs, provoke and the generic UserCanAttack used by the scenario classes.

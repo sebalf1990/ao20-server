@@ -37,8 +37,12 @@ Private Type t_HistorialReto
     UltimoTick   As Long
 End Type
 Private Const APUESTA_MAXIMA_DEFAULT    As Long = 100000000 'AO20: sin ApuestaMaxima en Retos.dat se conserva el tope vigente (el oficial usa 1000000)
+Private Const PUNTAJE_ABANDONO          As Integer = 123
+Private Const NPC_BANQUERO_RETO         As Integer = 3
+Private Const SIN_CUENTA_REGRESIVA      As Integer = -1
 
 Public Retos          As t_Retos
+' Clave: indice del oferente. Valor: su nombre, para validar que el slot siga siendo suyo al salir de la cola (oficial 60fdb7b1)
 Private ListaDeEspera As New Dictionary
 ' Sala -> clave del enfrentamiento registrado en IniciarReto (solo si se registro uno).
 ' Permite deshacer el registro si el reto se cancela en la cuenta regresiva.
@@ -46,6 +50,7 @@ Private ClavesSalas As New Dictionary
 Private HistorialRetos(0 To MAX_HISTORIAL_RETOS - 1) As t_HistorialReto
 
 Public Sub CargarInfoRetos()
+    On Error GoTo CargarInfoRetos_Err
     Dim File As clsIniManager
     Set File = New clsIniManager
     Call File.Initialize(DatPath & "Retos.dat")
@@ -89,6 +94,9 @@ Public Sub CargarInfoRetos()
         Next
     End With
     Set File = Nothing
+    Exit Sub
+CargarInfoRetos_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.CargarInfoRetos", Erl)
 End Sub
 
 ' Lee un entero de Retos.dat acotado a 1..Maximo; fuera de rango (o 0/vacio) cae al default.
@@ -103,21 +111,31 @@ Private Function LeerRetoAcotado(ByVal File As clsIniManager, ByVal Clave As Str
     End If
 End Function
 
-Public Sub CrearReto(ByVal UserIndex As Integer, JugadoresStr As String, ByVal Apuesta As Long, ByVal PocionesMaximas As Integer, Optional ByVal CaenItems As Boolean = False)
+Public Sub CrearReto(ByVal UserIndex As Integer, ByVal JugadoresStr As String, ByVal Apuesta As Long, ByVal PocionesMaximas As Integer, ByVal CaenItems As Boolean)
     On Error GoTo ErrHandler
     With UserList(UserIndex)
         If .flags.SolicitudReto.Estado <> e_SolicitudRetoEstado.Libre Then
-            Call CancelarSolicitudReto(UserIndex, .name & " ha cancelado la solicitud.")
+            Call CancelarSolicitudReto(UserIndex, MSG_RETO_CANCELO_SOLICITUD, .name)
         ElseIf IsValidUserRef(.flags.AceptoReto) Then
-            Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, .name & " ha cancelado su admisión.")
+            Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, MSG_RETO_CANCELO_ADMISION, .name)
         End If
         Dim TamanoReal As Byte: TamanoReal = Retos.TamañoMaximoEquipo * 2 - 1
         If LenB(JugadoresStr) <= 0 Then Exit Sub
-        Dim Jugadores() As String: Jugadores = Split(JugadoresStr, ";", TamanoReal)
+        Dim Jugadores() As String: Jugadores = Split(JugadoresStr, ";")
         If UBound(Jugadores) > TamanoReal - 1 Or UBound(Jugadores) Mod 2 = 1 Then Exit Sub
+        Dim nombreRepetido As String
+        nombreRepetido = NombreRepetidoEnReto(.name, Jugadores)
+        If LenB(nombreRepetido) > 0 Then
+            Call WriteLocaleMsg(UserIndex, MSG_NO_USUARIO_PUEDE_JUGAR_RETO_MOMENTO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, nombreRepetido) ' Msg1445=El usuario ¬1 no puede jugar un reto en este momento.
+            Exit Sub
+        End If
         Dim MaxIndexEquipo As Integer: MaxIndexEquipo = UBound(Jugadores) \ 2
-        If Apuesta < Retos.ApuestaMinima Or Apuesta > Retos.ApuestaMaxima Then
+        If Apuesta < Retos.ApuestaMinima Then
             Call WriteLocaleMsg(UserIndex, MSG_APUESTA_MINIMA_MONEDAS_ORO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, PonerPuntos(Retos.ApuestaMinima)) ' Msg1958=La apuesta mínima es de ¬1 monedas de oro.
+            Exit Sub
+        End If
+        If Apuesta > Retos.ApuestaMaxima Then
+            Call WriteLocaleMsg(UserIndex, MSG_APUESTA_MAXIMA_MONEDAS_ORO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, PonerPuntos(Retos.ApuestaMaxima)) ' Msg2335=La apuesta máxima es de ¬1 monedas de oro.
             Exit Sub
         End If
         If Not PuedeRetoConMensaje(UserIndex) Then Exit Sub
@@ -179,24 +197,29 @@ Public Sub CrearReto(ByVal UserIndex As Integer, JugadoresStr As String, ByVal A
                     Exit Sub
                 End If
             End If
-            Dim Texto1 As String, Texto2 As String, Texto3 As String
-            Texto1 = UserList(UserIndex).name & "(" & UserList(UserIndex).Stats.ELV & ") te invita a jugar el siguiente reto:"
-            Texto2 = Equipo1 & " vs " & Equipo2 & ". Apuesta: " & PonerPuntos(Apuesta) & " monedas de oro" & IIf(CaenItems, " y los items.", ".")
-            Texto3 = "Escribe /ACEPTAR " & UCase$(UserList(UserIndex).name) & " para participar en el reto."
-            If PocionesMaximas >= 0 Then
-                Texto2 = Texto2 & " Máximo " & PocionesMaximas & " pociones rojas."
-            End If
+            Dim invitationExtra As String
+            Dim detailMessageId As Integer
+            Dim detailExtra     As String
+            invitationExtra = UserList(UserIndex).name & Chr$(172) & UserList(UserIndex).Stats.ELV
+            detailMessageId = IIf(CaenItems, MSG_RETO_DETALLE_CON_ITEMS, MSG_RETO_DETALLE)
+            detailExtra = Equipo1 & Chr$(172) & Equipo2 & Chr$(172) & PonerPuntos(Apuesta)
             For i = 0 To UBound(.Jugadores)
                 With .Jugadores(i)
-                    Call WriteConsoleMsg(.CurIndex.ArrayIndex, Texto1, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
-                    Call WriteConsoleMsg(.CurIndex.ArrayIndex, Texto2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
-                    Call WriteConsoleMsg(.CurIndex.ArrayIndex, Texto3, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+                    Call WriteLocaleMsg(.CurIndex.ArrayIndex, MSG_RETO_INVITACION, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, invitationExtra)
+                    Call WriteLocaleMsg(.CurIndex.ArrayIndex, detailMessageId, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, detailExtra)
+                    If PocionesMaximas >= 0 Then
+                        Call WriteLocaleMsg(.CurIndex.ArrayIndex, MSG_RETO_MAXIMO_POCIONES, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, CStr(PocionesMaximas))
+                    End If
+                    Call WriteLocaleMsg(.CurIndex.ArrayIndex, MSG_RETO_ESCRIBE_ACEPTAR, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, UCase$(UserList(UserIndex).name))
                 End With
             Next
             .Estado = e_SolicitudRetoEstado.Enviada
         End With
         Call WriteLocaleMsg(UserIndex, MSG_ENVIADO_SOLICITUD_SIGUIENTE_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos) ' Msg1446=Has enviado una solicitud para el siguiente reto:
-        Call WriteConsoleMsg(UserIndex, Texto2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+        Call WriteLocaleMsg(UserIndex, detailMessageId, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, detailExtra)
+        If PocionesMaximas >= 0 Then
+            Call WriteLocaleMsg(UserIndex, MSG_RETO_MAXIMO_POCIONES, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, CStr(PocionesMaximas))
+        End If
         Call WriteLocaleMsg(UserIndex, MSG_ESCRIBE_CANCELAR_ANULAR_SOLICITUD, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos) ' Msg1447=Escribe /CANCELAR para anular la solicitud.
     End With
     Exit Sub
@@ -207,13 +230,6 @@ End Sub
 Public Sub AceptarReto(ByVal UserIndex As Integer, OferenteName As String)
     On Error GoTo ErrHandler
     If Not PuedeRetoConMensaje(UserIndex) Then Exit Sub
-    With UserList(UserIndex)
-        If .flags.SolicitudReto.Estado <> e_SolicitudRetoEstado.Libre Then
-            Call CancelarSolicitudReto(UserIndex, .name & " ha cancelado la solicitud.")
-        ElseIf IsValidUserRef(.flags.AceptoReto) Then
-            Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, .name & " ha cancelado su admisión.")
-        End If
-    End With
     If EsGmChar(OferenteName) Then
         Call WriteLocaleMsg(UserIndex, MSG_NO_PUEDES_JUGAR_RETOS_ADMINISTRADORES, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString) ' Msg1959=¡No puedes jugar retos con administradores!
         Exit Sub
@@ -224,6 +240,26 @@ Public Sub AceptarReto(ByVal UserIndex As Integer, OferenteName As String)
         Call WriteLocaleMsg(UserIndex, MSG_NO_CONECTADO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, OferenteName) ' Msg1960=¬1 no está conectado.
         Exit Sub
     End If
+    ' Oficial 1335a4cc: no se puede aceptar el reto propio
+    If Oferente.ArrayIndex = UserIndex Then
+        Call WriteLocaleMsg(UserIndex, MSG_NO_INVITADO_NINGUN_RETO_SIDO_CANCELADO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, UserList(UserIndex).name) ' Msg1961=¬1 no te ha invitado a ningún reto o ha sido cancelado.
+        Exit Sub
+    End If
+    With UserList(UserIndex)
+        ' Si ya habia aceptado este mismo reto, solo se le recuerda: no se cancela nada
+        If IsValidUserRef(.flags.AceptoReto) Then
+            If .flags.AceptoReto.ArrayIndex = Oferente.ArrayIndex Then
+                Call WriteLocaleMsg(UserIndex, MSG_HAS_ACEPTADO_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, UserList(Oferente.ArrayIndex).name) ' Msg1964=Has aceptado el reto de ¬1.
+                Exit Sub
+            End If
+        End If
+        ' Recien con la aceptacion valida se cancela lo que tenia armado
+        If .flags.SolicitudReto.Estado <> e_SolicitudRetoEstado.Libre Then
+            Call CancelarSolicitudReto(UserIndex, MSG_RETO_CANCELO_SOLICITUD, .name)
+        ElseIf IsValidUserRef(.flags.AceptoReto) Then
+            Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, MSG_RETO_CANCELO_ADMISION, .name)
+        End If
+    End With
     With UserList(Oferente.ArrayIndex).flags.SolicitudReto
         Dim JugadorIndex As Integer
         JugadorIndex = IndiceJugadorEnSolicitud(UserIndex, Oferente.ArrayIndex)
@@ -241,7 +277,7 @@ Public Sub AceptarReto(ByVal UserIndex As Integer, OferenteName As String)
                 Exit Sub
             End If
         End If
-        Call MensajeATodosSolicitud(Oferente.ArrayIndex, UserList(UserIndex).name & " ha aceptado el reto.", e_FontTypeNames.FONTTYPE_INFO)
+        Call MensajeATodosSolicitud(Oferente.ArrayIndex, MSG_RETO_JUGADOR_ACEPTO, UserList(UserIndex).name, e_FontTypeNames.FONTTYPE_INFO)
         .Jugadores(JugadorIndex).Aceptado = True
         Call SetUserRef(.Jugadores(JugadorIndex).CurIndex, UserIndex)
         UserList(UserIndex).flags.AceptoReto = Oferente
@@ -255,10 +291,10 @@ Public Sub AceptarReto(ByVal UserIndex As Integer, OferenteName As String)
         Next
         If LenB(FaltanAceptar) > 0 Then
             FaltanAceptar = Left$(FaltanAceptar, Len(FaltanAceptar) - 3)
-            Call MensajeATodosSolicitud(Oferente.ArrayIndex, "Faltan aceptar: " & FaltanAceptar, e_FontTypeNames.FONTTYPE_New_Gris)
+            Call MensajeATodosSolicitud(Oferente.ArrayIndex, MSG_RETO_FALTAN_ACEPTAR, FaltanAceptar, e_FontTypeNames.FONTTYPE_New_Gris)
             Exit Sub
         End If
-        Call MensajeATodosSolicitud(Oferente.ArrayIndex, "Todos los jugadores han aceptado el reto. Buscando sala...", e_FontTypeNames.FONTTYPE_New_Gris)
+        Call MensajeATodosSolicitud(Oferente.ArrayIndex, MSG_RETO_TODOS_ACEPTARON, vbNullString, e_FontTypeNames.FONTTYPE_New_Gris)
         Call BuscarSala(Oferente.ArrayIndex)
     End With
     Exit Sub
@@ -266,7 +302,7 @@ ErrHandler:
     Call TraceError(Err.Number, Err.Description, "ModRetos.AceptarReto", Erl)
 End Sub
 
-Public Sub CancelarSolicitudReto(ByVal Oferente As Integer, mensaje As String)
+Public Sub CancelarSolicitudReto(ByVal Oferente As Integer, ByVal MessageId As Integer, ByVal MessageExtra As String)
     On Error GoTo ErrHandler
     With UserList(Oferente).flags.SolicitudReto
         If .Estado = e_SolicitudRetoEstado.EnCola Then
@@ -278,7 +314,7 @@ Public Sub CancelarSolicitudReto(ByVal Oferente As Integer, mensaje As String)
         For i = 0 To UBound(.Jugadores)
             tUser = NameIndex(.Jugadores(i).nombre)
             If IsValidUserRef(tUser) Then
-                Call WriteConsoleMsg(tUser.ArrayIndex, mensaje, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+                Call WriteLocaleMsg(tUser.ArrayIndex, MessageId, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, MessageExtra)
                 Call WriteLocaleMsg(tUser.ArrayIndex, MSG_RETO_SIDO_CANCELADO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString) ' Msg1965=El reto ha sido cancelado.
                 If .Jugadores(i).Aceptado Then
                     Call SetUserRef(UserList(tUser.ArrayIndex).flags.AceptoReto, 0)
@@ -286,7 +322,7 @@ Public Sub CancelarSolicitudReto(ByVal Oferente As Integer, mensaje As String)
             End If
         Next
         ' Y al oferente por separado
-        Call WriteConsoleMsg(Oferente, mensaje, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+        Call WriteLocaleMsg(Oferente, MessageId, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, MessageExtra)
         Call WriteLocaleMsg(Oferente, MSG_RETO_SIDO_CANCELADO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString) ' Msg1965=El reto ha sido cancelado.
     End With
     Exit Sub
@@ -302,8 +338,8 @@ Private Sub BuscarSala(ByVal Oferente As Integer)
             ' CancelarSolicitudReto no disparaba y el oferente quedaba en ListaDeEspera para
             ' siempre: al liberarse una sala se le arrancaba un reto que ya habia cancelado.
             .Estado = e_SolicitudRetoEstado.EnCola
-            Call ListaDeEspera.Add(Oferente, 0)
-            Call MensajeATodosSolicitud(Oferente, "No hay salas disponibles. El reto comenzará cuando se desocupe una sala.", e_FontTypeNames.FONTTYPE_FIGHT)
+            ListaDeEspera.Item(Oferente) = UserList(Oferente).name
+            Call MensajeATodosSolicitud(Oferente, MSG_RETO_SIN_SALAS, vbNullString, e_FontTypeNames.FONTTYPE_FIGHT)
             Exit Sub
         End If
         Dim Sala As Integer, SalaAleatoria As Integer
@@ -314,6 +350,14 @@ Private Sub BuscarSala(ByVal Oferente As Integer)
                 If SalaAleatoria = 0 Then Exit For
             End If
         Next
+        ' Oficial 1335a4cc: contador desincronizado, no hay ninguna sala libre de verdad: el reto espera en la cola
+        If Sala > Retos.TotalSalas Then
+            Call LogError("ModRetos.BuscarSala: SalasLibres desincronizado (" & Retos.SalasLibres & ")")
+            .Estado = e_SolicitudRetoEstado.EnCola
+            ListaDeEspera.Item(Oferente) = UserList(Oferente).name
+            Call MensajeATodosSolicitud(Oferente, MSG_RETO_SIN_SALAS, vbNullString, e_FontTypeNames.FONTTYPE_FIGHT)
+            Exit Sub
+        End If
         Call IniciarReto(Oferente, Sala)
     End With
     Exit Sub
@@ -360,7 +404,8 @@ Private Sub IniciarReto(ByVal Oferente As Integer, ByVal Sala As Integer)
     End With
     With Retos.Salas(Sala)
         .EnUso = True
-        .Finalizado = False
+        .Fase = e_FaseReto.EnJuego
+        .TiempoItems = 0
         .Puntaje = 0
         .Ronda = 1
         .Apuesta = Apuesta
@@ -419,11 +464,15 @@ Private Sub IniciarReto(ByVal Oferente As Integer, ByVal Sala As Integer)
             Call WriteLocaleMsg(tUser.ArrayIndex, MSG_OTORGAS_MONEDAS_ORO_POZO_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, ApuestaStr) ' Msg1966=Otorgas ¬1 monedas de oro al pozo del reto.
             ' Desmontamos
             If UserList(tUser.ArrayIndex).flags.Montado <> 0 Then
-                Call DoMontar(tUser.ArrayIndex, ObjData(UserList(tUser.ArrayIndex).invent.EquippedSaddleObjIndex), UserList(tUser.ArrayIndex).invent.EquippedSaddleSlot, Forzado:=True)
+                Call DoMontar(tUser.ArrayIndex, ObjData(UserList(tUser.ArrayIndex).invent.EquippedSaddleObjIndex), UserList(tUser.ArrayIndex).invent.EquippedSaddleSlot, True)
             End If
             ' Dejamos de navegar
             If UserList(tUser.ArrayIndex).flags.Nadando <> 0 Or UserList(tUser.ArrayIndex).flags.Navegando <> 0 Then
                 Call DoNavega(tUser.ArrayIndex, ObjData(UserList(tUser.ArrayIndex).invent.EquippedShipObjIndex), UserList(tUser.ArrayIndex).invent.EquippedShipSlot)
+            End If
+            ' Cancelamos una runa o /HOGAR en curso: no pueden completarse dentro de la arena
+            If UserList(tUser.ArrayIndex).Counters.TimerBarra > 0 Then
+                Call CancelPendingAction(tUser.ArrayIndex)
             End If
             ' Asignamos flags
             With UserList(tUser.ArrayIndex).flags
@@ -445,11 +494,12 @@ ErrHandler:
 End Sub
 
 Private Sub iniciarRonda(ByVal Sala As Integer)
+    On Error GoTo iniciarRonda_Err
     With Retos.Salas(Sala)
         Dim i As Integer, tUser As t_UserReference
         For i = 0 To UBound(.Jugadores)
             tUser = .Jugadores(i)
-            If tUser.ArrayIndex <> 0 Then
+            If IsValidUserRef(tUser) Then
                 Call RevivirYLimpiar(tUser.ArrayIndex)
                 ' Usando el número de ronda y el índice, decidimos el lado al que corresponde
                 If (.Ronda + i) Mod 2 = 1 Then
@@ -470,30 +520,22 @@ Private Sub iniciarRonda(ByVal Sala As Integer)
             End If
         Next
     End With
+    Exit Sub
+iniciarRonda_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.iniciarRonda", Erl)
 End Sub
 
 Public Sub MuereEnReto(ByVal UserIndex As Integer)
     On Error GoTo ErrorHandler
     Dim Sala As Integer, Equipo As e_EquipoReto
-    With UserList(UserIndex)
-        Sala = .flags.SalaReto
-        Equipo = .flags.EquipoReto
-    End With
-    With Retos.Salas(Sala)
-        Dim CurIndex As Integer
-        ' El equipo derecho está en índices pares
-        If Equipo = e_EquipoReto.Derecha Then CurIndex = 1
-        For CurIndex = CurIndex To UBound(.Jugadores) Step 2
-            If .Jugadores(CurIndex).ArrayIndex <> 0 Then
-                ' Si todavía hay alguno vivo del equipo
-                If UserList(.Jugadores(CurIndex).ArrayIndex).flags.Muerto = 0 Then
-                    Exit Sub
-                End If
-            End If
-        Next
-        ' Están todos muertos, ganó el equipo contrario
-        Call ProcesarRondaGanada(Sala, EquipoContrario(Equipo))
-    End With
+    Sala = UserList(UserIndex).flags.SalaReto
+    Equipo = UserList(UserIndex).flags.EquipoReto
+    If Sala <= 0 Then Exit Sub
+    ' Oficial 60fdb7b1: solo cuentan las muertes con la pelea en curso (en la fase de items el reto ya esta pagado)
+    If Retos.Salas(Sala).Fase <> e_FaseReto.EnJuego Then Exit Sub
+    If EquipoTieneVivos(Sala, Equipo) Then Exit Sub
+    ' Están todos muertos, ganó el equipo contrario
+    Call ProcesarRondaGanada(Sala, EquipoContrario(Equipo))
     Exit Sub
 ErrorHandler:
     Call TraceError(Err.Number, Err.Description, "ModRetos.MuereEnReto", Erl)
@@ -512,7 +554,7 @@ Private Sub ProcesarRondaGanada(ByVal Sala As Integer, ByVal Equipo As e_EquipoR
         End If
         ' Si terminó la tercer ronda o bien algún equipo obtuvo 2 victorias seguidas
         If .Ronda >= 3 Or Abs(.Puntaje) >= 2 Then
-            Call FinalizarReto(Sala)
+            Call FinalizarReto(Sala, False)
             Exit Sub
         End If
         ' Aumentamos el número de ronda
@@ -544,15 +586,16 @@ ErrorHandler:
     Call TraceError(Err.Number, Err.Description, "ModRetos.ProcesarRondaGanada", Erl)
 End Sub
 
-Public Sub FinalizarReto(ByVal Sala As Integer, Optional ByVal TiempoAgotado As Boolean)
+Public Sub FinalizarReto(ByVal Sala As Integer, ByVal TiempoAgotado As Boolean)
     On Error GoTo ErrorHandler
     With Retos.Salas(Sala)
         ' Plan 05.002 ola 1 (patron de cierre, paso 1): marcar terminado ANTES de pagar.
         ' El timer de 10s (frmMain.TiempoRetos_Timer) vuelve a entrar aca mientras la sala
         ' siga EnUso, y en un reto con CaenItems la sala NO se libera al finalizar (queda
         ' el minuto de looteo): sin este guard el pozo se pagaba una y otra vez.
-        If .Finalizado Then Exit Sub
-        .Finalizado = True
+        ' Oficial 60fdb7b1: la fase reemplaza a la marca Finalizado (EnJuego -> Finalizando, una sola vez).
+        If .Fase <> e_FaseReto.EnJuego Then Exit Sub
+        .Fase = e_FaseReto.Finalizando
         ' Calculamos el oro total del premio
         Dim OroTotal As Long, Oro As Long, OroStr As String
         OroTotal = .Apuesta * (UBound(.Jugadores) + 1)
@@ -560,6 +603,7 @@ Public Sub FinalizarReto(ByVal Sala As Integer, Optional ByVal TiempoAgotado As 
         OroTotal = OroTotal * (1 - Retos.ImpuestoApuesta)
         Dim i As Integer, tUser As t_UserReference, Equipo1 As String, Equipo2 As String
         Dim Presentes As Integer
+        Dim LiberarSala As Boolean
         ' Sa es el puntaje del equipo IZQUIERDO: 1 gano, 0.5 empate, 0 perdio.
         Dim Sa As Double
         If .Puntaje = 0 Then
@@ -575,6 +619,8 @@ Public Sub FinalizarReto(ByVal Sala As Integer, Optional ByVal TiempoAgotado As 
         ' IniciarReto pisaba .Jugadores y el rating terminaba cayendole a los jugadores del
         ' reto SIGUIENTE.
         Call AplicarEloReto(Sala, Sa)
+        Equipo1 = ArmarNombresEquipo(Sala, e_EquipoReto.Izquierda)
+        Equipo2 = ArmarNombresEquipo(Sala, e_EquipoReto.Derecha)
         ' Empate
         If .Puntaje = 0 Then
             ' Pagamos a todos los que no abandonaron. Antes se dividia por la cantidad
@@ -593,29 +639,17 @@ Public Sub FinalizarReto(ByVal Sala As Integer, Optional ByVal TiempoAgotado As 
                     Call WriteUpdateGold(tUser.ArrayIndex)
                     Call WriteLocaleMsg(tUser.ArrayIndex, MSG_HAS_GANADO_MONEDAS_DE_ORO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, OroStr) ' Has ganado X monedas de oro
                     Call RevivirYLimpiar(tUser.ArrayIndex)
+                    ' Fuera del reto antes del warp: las mascotas que esperaban afuera vuelven con el dueno
+                    Call SacarDeReto(tUser.ArrayIndex)
                     Call DevolverPosAnterior(tUser.ArrayIndex)
-                    ' Reset flags
-                    UserList(tUser.ArrayIndex).Counters.CuentaRegresiva = -1
-                    UserList(tUser.ArrayIndex).flags.EnReto = False
-                    ' Nombres
-                    If i Mod 2 Then
-                        If LenB(Equipo2) > 0 Then
-                            Equipo2 = Equipo2 & IIf((i + 1) \ 2 < .TamañoEquipoDer - 2, ", ", " y ") & UserList(tUser.ArrayIndex).name
-                        Else
-                            Equipo2 = UserList(tUser.ArrayIndex).name
-                        End If
-                    Else
-                        If LenB(Equipo1) > 0 Then
-                            Equipo1 = Equipo1 & IIf(i \ 2 < .TamañoEquipoIzq - 2, ", ", " y ") & UserList(tUser.ArrayIndex).name
-                        Else
-                            Equipo1 = UserList(tUser.ArrayIndex).name
-                        End If
+                    If TiempoAgotado Then
+                        Call WriteLocaleMsg(tUser.ArrayIndex, MSG_AGOTADO_TIEMPO_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString) ' Msg1971=Se ha agotado el tiempo del reto.
                     End If
                 End If
             Next
             ' Anuncio global
             Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_RETOS_VS_NINGUNO_PUDO_VENCER_RIVAL, Equipo1 & "¬" & Equipo2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)) 'Msg1670=Retos » ¬1 vs ¬2. Ninguno pudo vencer a su rival.
-            Call SalaLiberada(Sala)
+            LiberarSala = True
             ' Hubo un ganador
         Else
             Dim Ganador As e_EquipoReto
@@ -638,9 +672,11 @@ Public Sub FinalizarReto(ByVal Sala As Integer, Optional ByVal TiempoAgotado As 
                         Call WriteUpdateGold(tUser.ArrayIndex)
                         Call WriteLocaleMsg(tUser.ArrayIndex, MSG_HAS_GANADO_MONEDAS_DE_ORO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, OroStr) ' Has ganado X monedas de oro
                         If .CaenItems Then
+                            ' Se queda en la sala para levantar los items
+                            UserList(tUser.ArrayIndex).Counters.CuentaRegresiva = SIN_CUENTA_REGRESIVA
                             Call WarpToLegalPos(tUser.ArrayIndex, .PosIzquierda.Map, .PosIzquierda.x, .PosIzquierda.y, True)
                         Else
-                            UserList(tUser.ArrayIndex).flags.EnReto = False
+                            Call SacarDeReto(tUser.ArrayIndex)
                             Call DevolverPosAnterior(tUser.ArrayIndex)
                         End If
                     Else
@@ -648,27 +684,11 @@ Public Sub FinalizarReto(ByVal Sala As Integer, Optional ByVal TiempoAgotado As 
                             Call TirarItemsEnPos(tUser.ArrayIndex, ((.PosDerecha.x - .PosIzquierda.x) \ 2) + .PosIzquierda.x, ((.PosDerecha.y - .PosIzquierda.y) \ 2) + _
                                     .PosIzquierda.y)
                         End If
-                        UserList(tUser.ArrayIndex).flags.EnReto = False
+                        Call SacarDeReto(tUser.ArrayIndex)
                         Call DevolverPosAnterior(tUser.ArrayIndex)
                     End If
-                    ' Reset flags
-                    UserList(tUser.ArrayIndex).Counters.CuentaRegresiva = -1
                     If TiempoAgotado Then
                         Call WriteLocaleMsg(tUser.ArrayIndex, MSG_AGOTADO_TIEMPO_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString) ' Msg1971=Se ha agotado el tiempo del reto.
-                    End If
-                    ' Nombres
-                    If i Mod 2 Then
-                        If LenB(Equipo2) > 0 Then
-                            Equipo2 = Equipo2 & IIf((i + 1) \ 2 < .TamañoEquipoDer - 2, ", ", " y ") & UserList(tUser.ArrayIndex).name
-                        Else
-                            Equipo2 = UserList(tUser.ArrayIndex).name
-                        End If
-                    Else
-                        If LenB(Equipo1) > 0 Then
-                            Equipo1 = Equipo1 & IIf(i \ 2 < .TamañoEquipoIzq - 2, ", ", " y ") & UserList(tUser.ArrayIndex).name
-                        Else
-                            Equipo1 = UserList(tUser.ArrayIndex).name
-                        End If
                     End If
                 End If
             Next
@@ -684,16 +704,43 @@ Public Sub FinalizarReto(ByVal Sala As Integer, Optional ByVal TiempoAgotado As 
             If .CaenItems Then
                 Call IniciarDepositoItems(Sala)
             Else
-                Call SalaLiberada(Sala)
+                LiberarSala = True
             End If
         End If
         ' El calculo del ELO se movio ARRIBA, a AplicarEloReto: corria despues de
         ' SalaLiberada / IniciarDepositoItems, o sea despues de que la sala pudiera haber
         ' sido reasignada al reto que esperaba en la cola.
     End With
+    ' Oficial 60fdb7b1: se libera al final y fuera del With (la cola puede arrancar otro reto en esta sala).
+    If LiberarSala Then Call SalaLiberada(Sala)
     Exit Sub
 ErrorHandler:
     Call TraceError(Err.Number, Err.Description, "ModRetos.FinalizarReto", Erl)
+    ' Si fallo a mitad de camino no dejamos la sala trabada (la fase ya impide pagar de nuevo).
+    ' Antes de liberarla se saca a quien siga adentro: si no, quedaria con EnReto en una sala reasignada.
+    If Retos.Salas(Sala).Fase = e_FaseReto.Finalizando Then
+        Call ExpulsarJugadoresDeSala(Sala)
+        Call SalaLiberada(Sala)
+    End If
+End Sub
+
+' Saca de la arena a todo jugador valido que siga marcado en la sala (uso: recuperacion tras un error).
+Private Sub ExpulsarJugadoresDeSala(ByVal Sala As Integer)
+    On Error Resume Next
+    Dim indiceJugador As Integer
+    Dim tUser         As t_UserReference
+    With Retos.Salas(Sala)
+        For indiceJugador = 0 To UBound(.Jugadores)
+            tUser = .Jugadores(indiceJugador)
+            If IsValidUserRef(tUser) Then
+                If UserList(tUser.ArrayIndex).flags.EnReto And UserList(tUser.ArrayIndex).flags.SalaReto = Sala Then
+                    Call RevivirYLimpiar(tUser.ArrayIndex)
+                    Call SacarDeReto(tUser.ArrayIndex)
+                    Call DevolverPosAnterior(tUser.ArrayIndex)
+                End If
+            End If
+        Next indiceJugador
+    End With
 End Sub
 
 Public Sub TirarItemsEnPos(ByVal UserIndex As Integer, ByVal x As Byte, ByVal y As Byte)
@@ -742,15 +789,18 @@ Public Sub IniciarDepositoItems(ByVal Sala As Integer)
     Dim i       As Byte
     Dim Ganador As e_EquipoReto
     With Retos.Salas(Sala)
-        If .Puntaje < 0 Then
-            Ganador = e_EquipoReto.Izquierda
-        Else
-            Ganador = e_EquipoReto.Derecha
-        End If
+        ' Oficial 60fdb7b1: primero la fase y el tiempo; si algo falla despues, el timer igual cierra la sala.
+        .Fase = e_FaseReto.DepositoItems
+        ' Retos.dat ya traia TiempoGuardarItems y el codigo lo ignoraba. El #If DEBUGGING que
+        ' estaba aca dejaba el fix INERTE: Server.VBP declara DEBUGGING = 1 (y VB6 /make
+        ' ignora el /d de la linea de comandos), asi que se compilaba el 20 hardcodeado.
+        ' Ahora el .dat es la unica verdad.
+        .TiempoItems = Retos.TiempoGuardarItems
+        Ganador = ObtenerGanador(Sala)
         For i = 0 To UBound(.Jugadores)
             If IsValidUserRef(.Jugadores(i)) Then
                 If UserList(.Jugadores(i).ArrayIndex).flags.EquipoReto = Ganador Then
-                    Call WriteLocaleMsg(.Jugadores(i).ArrayIndex, MSG_TIENES_MINUTO_LEVANTAR_ITEMS_PISO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString) ' Msg1972=Tienes 1 minuto para levantar los items del piso.
+                    Call WriteLocaleMsg(.Jugadores(i).ArrayIndex, MSG_TIENES_MINUTO_LEVANTAR_ITEMS_PISO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, CStr(.TiempoItems)) ' Msg1972=Tienes 1 minuto para levantar los items del piso.
                 End If
             End If
         Next i
@@ -758,13 +808,8 @@ Public Sub IniciarDepositoItems(ByVal Sala As Integer)
         pos.Map = .PosIzquierda.Map
         pos.x = ((.PosDerecha.x - .PosIzquierda.x) \ 2) + .PosIzquierda.x
         pos.y = ((.PosDerecha.y - .PosIzquierda.y) \ 2) + .PosIzquierda.y
-        'Spawneo un banquero.
-        .IndexBanquero = SpawnNpc(3, pos, True, False)
-        ' Retos.dat ya traia TiempoGuardarItems y el codigo lo ignoraba. El #If DEBUGGING que
-        ' estaba aca dejaba el fix INERTE: Server.VBP declara DEBUGGING = 1 (y VB6 /make
-        ' ignora el /d de la linea de comandos), asi que se compilaba el 20 hardcodeado.
-        ' Ahora el .dat es la unica verdad.
-        .TiempoItems = Retos.TiempoGuardarItems
+        'Spawneo un banquero (referencia versionada: el indice puede reusarse para otro NPC).
+        Call SetNpcRef(.Banquero, SpawnNpc(NPC_BANQUERO_RETO, pos, True, False))
     End With
     Exit Sub
 ErrHandler:
@@ -778,31 +823,30 @@ Public Sub TerminarTiempoAgarrarItems(ByVal Sala As Integer)
     ' muerto o indice rancio) el error subia al timer de retos y abortaba el tick de TODAS
     ' las salas restantes, dejando esta sala EnUso para siempre.
     On Error GoTo ErrHandler
-    Dim Ganador As e_EquipoReto
+    Dim tUser As t_UserReference
     With Retos.Salas(Sala)
         ' Idempotente: se puede llegar aca por el timer y por AbandonarReto en el mismo tick.
         If Not .EnUso Then Exit Sub
-        'Mato al banquero (solo si sigue vivo; despues se olvida el indice para no
-        'reintentar sobre un NPC ajeno que herede ese slot)
-        If .IndexBanquero > 0 Then
-            Call QuitarNPC(.IndexBanquero, eChallenge)
-            .IndexBanquero = 0
+        If .Fase <> e_FaseReto.DepositoItems Then Exit Sub
+        .Fase = e_FaseReto.Finalizando
+        .TiempoItems = 0
+        ' Oficial 60fdb7b1: el banquero es una referencia versionada; si el indice ya es de otro NPC no se toca.
+        If IsValidNpcRef(.Banquero) Then
+            Call QuitarNPC(.Banquero.ArrayIndex, eChallenge)
         End If
-        If .Puntaje < 0 Then
-            Ganador = e_EquipoReto.Izquierda
-        Else
-            Ganador = e_EquipoReto.Derecha
-        End If
+        Call ClearNpcRef(.Banquero)
+        ' Sacamos a los ganadores que siguen en la sala
         Dim i As Byte
         For i = 0 To UBound(.Jugadores)
-            If IsValidUserRef(.Jugadores(i)) Then
-                If UserList(.Jugadores(i).ArrayIndex).flags.EquipoReto = Ganador Then
-                    UserList(.Jugadores(i).ArrayIndex).flags.EnReto = False
-                    Call DevolverPosAnterior(.Jugadores(i).ArrayIndex)
+            tUser = .Jugadores(i)
+            If IsValidUserRef(tUser) Then
+                If UserList(tUser.ArrayIndex).flags.EnReto And UserList(tUser.ArrayIndex).flags.SalaReto = Sala Then
+                    Call RevivirYLimpiar(tUser.ArrayIndex)
+                    Call SacarDeReto(tUser.ArrayIndex)
+                    Call DevolverPosAnterior(tUser.ArrayIndex)
                 End If
             End If
         Next i
-        .TiempoItems = 0
         Dim x As Byte
         Dim y As Byte
         For x = .PosIzquierda.x To .PosDerecha.x
@@ -820,7 +864,8 @@ ErrHandler:
     Call SalaLiberada(Sala)
 End Sub
 
-Public Sub AbandonarReto(ByVal UserIndex As Integer, Optional ByVal Desconexion As Boolean)
+Public Sub AbandonarReto(ByVal UserIndex As Integer, ByVal Desconexion As Boolean)
+    On Error GoTo ErrHandler
     Dim Sala As Integer, Equipo As e_EquipoReto, EnConteo As Boolean
     With UserList(UserIndex)
         Sala = .flags.SalaReto
@@ -828,36 +873,25 @@ Public Sub AbandonarReto(ByVal UserIndex As Integer, Optional ByVal Desconexion 
         ' Cuenta regresiva activa = la ronda todavia no empezo: General.bas muestra "1" y deja
         ' el contador en 0; recien el tick siguiente manda "YA!" y lo deja en -1. Por eso >= 0.
         EnConteo = (.Counters.CuentaRegresiva >= 0)
-        .Counters.CuentaRegresiva = -1
-        .flags.EnReto = False
     End With
+    If Sala <= 0 Then
+        Call SacarDeReto(UserIndex)
+        Exit Sub
+    End If
+    ' Oficial 60fdb7b1: en la fase de items el reto ya esta pagado; solo cuenta que se vayan los GANADORES (son los
+    ' unicos que siguen en la sala). El que se va vuelve a su posicion anterior y la sala se cierra si no queda ninguno.
+    If Retos.Salas(Sala).Fase = e_FaseReto.DepositoItems Then
+        Call AbandonarDepositoItems(UserIndex, Sala)
+        Exit Sub
+    End If
+    Call SacarDeReto(UserIndex)
+    ' Finalizando: otro flujo ya esta cerrando el reto.
+    If Retos.Salas(Sala).Fase <> e_FaseReto.EnJuego Then Exit Sub
     With Retos.Salas(Sala)
-        ' El proxy viejo era Abs(.Puntaje) >= 2, que NO cubre el reto ganado por tiempo
-        ' agotado (termina 1-0): un ganador que se desconectaba durante el minuto de looteo
-        ' entraba por la rama de abajo, descontaba mal el equipo y dejaba el looteo abierto.
-        ' .Finalizado dice exactamente "este reto ya se cerro".
-        If .CaenItems And .Finalizado Then
-            ' Fase de looteo: solo cuenta que se vayan los GANADORES (son los unicos que
-            ' pueden levantar). Antes se descontaba al equipo ganador aunque el que se iba
-            ' fuera del equipo perdedor, y el contador podia irse a negativo y re-disparar
-            ' el cierre. Plan 05.002 ola 1.
-            Dim GanadorLooteo As e_EquipoReto
-            GanadorLooteo = IIf(.Puntaje < 0, e_EquipoReto.Izquierda, e_EquipoReto.Derecha)
-            If Equipo = GanadorLooteo Then
-                If GanadorLooteo = e_EquipoReto.Izquierda Then
-                    If .TamañoEquipoIzq > 0 Then .TamañoEquipoIzq = .TamañoEquipoIzq - 1
-                    If .TamañoEquipoIzq <= 0 Then Call TerminarTiempoAgarrarItems(Sala)
-                Else
-                    If .TamañoEquipoDer > 0 Then .TamañoEquipoDer = .TamañoEquipoDer - 1
-                    If .TamañoEquipoDer <= 0 Then Call TerminarTiempoAgarrarItems(Sala)
-                End If
-            End If
-            Exit Sub
-        End If
         ' Plan 27.001 ola 6: irse durante la cuenta regresiva de la PRIMERA ronda cancela el
         ' reto sin tocar el ELO y devuelve la apuesta a cada uno. Despues de empezar, paga el
         ' que se va (rama de abajo).
-        If EnConteo And Not .Finalizado And .Ronda = 1 And .Puntaje = 0 Then
+        If EnConteo And .Ronda = 1 And .Puntaje = 0 Then
             Call CancelarRetoEnConteo(Sala, UserIndex, Desconexion)
             Exit Sub
         End If
@@ -870,41 +904,61 @@ Public Sub AbandonarReto(ByVal UserIndex As Integer, Optional ByVal Desconexion 
         If Not Desconexion Then
             Call WriteLocaleMsg(UserIndex, MSG_HAS_ABANDONADO_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString) ' Msg1973=Has abandonado el reto.
         End If
+        ' Oficial 1335a4cc: avisamos al resto antes de nada, asi se enteran tambien cuando abandona el ultimo de un equipo
+        Dim abandonMessageId As Integer
+        If Desconexion Then
+            abandonMessageId = MSG_RETO_DESCALIFICADO_DESCONEXION
+        Else
+            abandonMessageId = MSG_RETO_JUGADOR_ABANDONO
+        End If
+        Dim i As Integer
+        For i = 0 To UBound(.Jugadores)
+            If .Jugadores(i).ArrayIndex <> UserIndex Then
+                If IsValidUserRef(.Jugadores(i)) Then
+                    Call WriteLocaleMsg(.Jugadores(i).ArrayIndex, abandonMessageId, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, UserList(UserIndex).name)
+                End If
+            End If
+        Next
         ' Restamos un miembro al equipo y si llega a cero entonces procesamos la derrota
+        ' (FinalizarReto lo procesa como perdedor, items incluidos)
         If Equipo = e_EquipoReto.Izquierda Then
             If .TamañoEquipoIzq > 1 Then
                 .TamañoEquipoIzq = .TamañoEquipoIzq - 1
             Else
-                .Puntaje = 123 ' Forzamos puntaje positivo
-                Call FinalizarReto(Sala)
+                .Puntaje = PUNTAJE_ABANDONO ' Forzamos la victoria del equipo derecho
+                Call FinalizarReto(Sala, False)
                 Exit Sub
             End If
         Else
             If .TamañoEquipoDer > 1 Then
                 .TamañoEquipoDer = .TamañoEquipoDer - 1
             Else
-                .Puntaje = -123 ' Forzamos puntaje negativo
-                Call FinalizarReto(Sala)
+                .Puntaje = -PUNTAJE_ABANDONO ' Forzamos la victoria del equipo izquierdo
+                Call FinalizarReto(Sala, False)
                 Exit Sub
             End If
         End If
+        ' Oficial 1335a4cc: abandonar sin ser el ultimo del equipo tambien cuenta como perder. El ELO ya lo
+        ' cobro SaldarEloAbandono (nuestra cuenta, con la foto del arranque); aca van los items: con caida
+        ' de items quedan en el centro de la sala para la fase de items del ganador.
+        If .CaenItems Then
+            Call TirarItemsEnPos(UserIndex, ((.PosDerecha.x - .PosIzquierda.x) \ 2) + .PosIzquierda.x, ((.PosDerecha.y - .PosIzquierda.y) \ 2) + .PosIzquierda.y)
+        End If
         Call RevivirYLimpiar(UserIndex)
         Call DevolverPosAnterior(UserIndex)
-        Dim texto As String
-        If Desconexion Then
-            texto = UserList(UserIndex).name & " es descalificado por desconectarse."
-        Else
-            texto = UserList(UserIndex).name & " ha abandonado el reto."
-        End If
-        Dim i As Integer
         For i = 0 To UBound(.Jugadores)
             If .Jugadores(i).ArrayIndex = UserIndex Then
                 Call SetUserRef(.Jugadores(i), 0)
-            Else
-                Call WriteConsoleMsg(.Jugadores(i).ArrayIndex, texto, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
             End If
         Next
     End With
+    ' Oficial 60fdb7b1: si en su equipo solo quedan muertos, la ronda es para el rival (antes se trababa hasta el timeout).
+    If Not EquipoTieneVivos(Sala, Equipo) Then
+        Call ProcesarRondaGanada(Sala, EquipoContrario(Equipo))
+    End If
+    Exit Sub
+ErrHandler:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.AbandonarReto", Erl)
 End Sub
 
 ' Cancela el reto de la sala durante la cuenta regresiva: sin ELO, sin ganador, cada jugador
@@ -916,8 +970,8 @@ Private Sub CancelarRetoEnConteo(ByVal Sala As Integer, ByVal Abandona As Intege
     Dim i As Integer, Idx As Integer, texto As String
     With Retos.Salas(Sala)
         ' Mismo guard que FinalizarReto: la apuesta se devuelve una sola vez.
-        If .Finalizado Then Exit Sub
-        .Finalizado = True
+        If .Fase <> e_FaseReto.EnJuego Then Exit Sub
+        .Fase = e_FaseReto.Finalizando
         If Desconexion Then
             texto = "El reto fue cancelado: " & UserList(Abandona).name & " se desconecto antes de empezar."
         Else
@@ -957,8 +1011,7 @@ End Sub
 ' manejador de errores para que un fallo en uno no deje sin devolver a los demas.
 Private Sub DevolverJugadorCancelado(ByVal Idx As Integer, ByVal texto As String, ByVal EsDesconectado As Boolean)
     On Error GoTo ErrHandler
-    UserList(Idx).Counters.CuentaRegresiva = -1
-    UserList(Idx).flags.EnReto = False
+    Call SacarDeReto(Idx)
     Call WriteUpdateGold(Idx)
     Call RevivirYLimpiar(Idx)
     Call DevolverPosAnterior(Idx)
@@ -972,26 +1025,24 @@ End Sub
 
 Private Sub SalaLiberada(ByVal Sala As Integer)
     On Error GoTo ErrHandler
+    Dim Oferente       As Integer
+    Dim NombreOferente As String
     ' Plan 05.002 ola 1: doble liberacion inflaba SalasLibres y podia arrancar un reto de
     ' la cola sobre una sala que otro flujo ya estaba reusando.
     If Not Retos.Salas(Sala).EnUso Then Exit Sub
     Retos.Salas(Sala).EnUso = False
+    Retos.Salas(Sala).Fase = e_FaseReto.Inactiva
     Retos.Salas(Sala).TiempoItems = 0
     Retos.SalasLibres = Retos.SalasLibres + 1
-    ' Plan 05.002 ola 1: descartar de la cola a los que ya no pueden arrancar (se
-    ' desconectaron o cancelaron). Antes se le iniciaba el reto igual.
-    Do While ListaDeEspera.count > 0
-        Dim Oferente As Integer
+    ' Oficial 60fdb7b1: se prueba la cola en orden hasta que alguno arranque en esta sala. Cada entrada se valida
+    ' por estado EnCola y por nombre (el indice pudo quedar en manos de otro personaje que se conecto despues).
+    Do While ListaDeEspera.count > 0 And Not Retos.Salas(Sala).EnUso
         Oferente = ListaDeEspera.Keys(0)
+        NombreOferente = ListaDeEspera.Item(Oferente)
         Call ListaDeEspera.Remove(Oferente)
-        If Oferente > 0 Then
-            If UserList(Oferente).flags.UserLogged Then
-                If UserList(Oferente).flags.SolicitudReto.Estado = e_SolicitudRetoEstado.EnCola Then
-                    UserList(Oferente).flags.SolicitudReto.Estado = e_SolicitudRetoEstado.Libre
-                    Call IniciarReto(Oferente, Sala)
-                    Exit Do
-                End If
-            End If
+        If EsOferenteEnColaValido(Oferente, NombreOferente) Then
+            UserList(Oferente).flags.SolicitudReto.Estado = e_SolicitudRetoEstado.Enviada
+            Call IniciarReto(Oferente, Sala)
         End If
     Loop
     Exit Sub
@@ -1000,6 +1051,7 @@ ErrHandler:
 End Sub
 
 Public Function PuedeReto(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo PuedeReto_Err
     'Mismas reglas que PuedeRetoConMensaje (gate final consistente con el de entrada):
     'esCiudad en vez de Seguro + jugando_captura. Asi un reto aceptado no se cancela
     'silenciosamente por un criterio de mapa distinto.
@@ -1010,12 +1062,17 @@ Public Function PuedeReto(ByVal UserIndex As Integer) As Boolean
         If .flags.jugando_captura = 1 Then Exit Function
         If Not esCiudad(.pos.Map) Then Exit Function
         If .flags.EnTorneo Then Exit Function
+        If .flags.Comerciando Then Exit Function
         If MapData(.pos.x, .pos.y, .pos.Map).trigger = CARCEL Then Exit Function
     End With
     PuedeReto = True
+    Exit Function
+PuedeReto_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.PuedeReto", Erl)
 End Function
 
 Public Function PuedeRetoConMensaje(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo PuedeRetoConMensaje_Err
     With UserList(UserIndex)
         ' 07.001: paridad con PuedeReto, que si valida la posicion. Un UserIndex sin
         ' posicion valida no puede retar (y ademas evita indexar MapData con mapa 0).
@@ -1046,9 +1103,13 @@ Public Function PuedeRetoConMensaje(ByVal UserIndex As Integer) As Boolean
         End If
     End With
     PuedeRetoConMensaje = True
+    Exit Function
+PuedeRetoConMensaje_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.PuedeRetoConMensaje", Erl)
 End Function
 
 Private Function IndiceJugadorEnSolicitud(ByVal UserIndex As Integer, ByVal Oferente As Integer) As Integer
+    On Error GoTo IndiceJugadorEnSolicitud_Err
     With UserList(Oferente).flags.SolicitudReto
         IndiceJugadorEnSolicitud = -1
         If .Estado <> e_SolicitudRetoEstado.Enviada Then Exit Function
@@ -1060,47 +1121,53 @@ Private Function IndiceJugadorEnSolicitud(ByVal UserIndex As Integer, ByVal Ofer
             End If
         Next
     End With
+    Exit Function
+IndiceJugadorEnSolicitud_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.IndiceJugadorEnSolicitud", Erl)
 End Function
 
-Private Sub MensajeATodosSolicitud(ByVal Oferente As Integer, mensaje As String, ByVal Fuente As e_FontTypeNames)
+Private Sub MensajeATodosSolicitud(ByVal Oferente As Integer, ByVal MessageId As Integer, ByVal MessageExtra As String, ByVal Fuente As e_FontTypeNames)
+    On Error GoTo MensajeATodosSolicitud_Err
+    Dim indiceJugador As Integer
     With UserList(Oferente).flags.SolicitudReto
-        Dim i As Integer
-        For i = 0 To UBound(.Jugadores)
-            If .Jugadores(i).Aceptado Then
-                Call WriteConsoleMsg(.Jugadores(i).CurIndex.ArrayIndex, mensaje, e_TextChannel.TEXTCHANNEL_EVENT, Fuente)
+        For indiceJugador = 0 To UBound(.Jugadores)
+            If .Jugadores(indiceJugador).Aceptado Then
+                Call WriteLocaleMsg(.Jugadores(indiceJugador).CurIndex.ArrayIndex, MessageId, e_TextChannel.TEXTCHANNEL_EVENT, Fuente, MessageExtra)
             End If
         Next
-        Call WriteConsoleMsg(Oferente, mensaje, e_TextChannel.TEXTCHANNEL_EVENT, Fuente)
+        Call WriteLocaleMsg(Oferente, MessageId, e_TextChannel.TEXTCHANNEL_EVENT, Fuente, MessageExtra)
     End With
+    Exit Sub
+MensajeATodosSolicitud_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.MensajeATodosSolicitud", Erl)
 End Sub
 
 Private Function TodosPuedenReto(ByVal Oferente As Integer) As Boolean
     On Error GoTo ErrHandler
     With UserList(Oferente).flags.SolicitudReto
         If Not PuedeReto(Oferente) Then
-            Call CancelarSolicitudReto(Oferente, UserList(Oferente).name & " no puede entrar al reto en este momento.")
+            Call CancelarSolicitudReto(Oferente, MSG_RETO_JUGADOR_NO_PUEDE_ENTRAR, UserList(Oferente).name)
             Exit Function
         ElseIf UserList(Oferente).Stats.GLD < .Apuesta Then
-            Call CancelarSolicitudReto(Oferente, UserList(Oferente).name & " no tiene las monedas de oro suficientes.")
+            Call CancelarSolicitudReto(Oferente, MSG_RETO_JUGADOR_SIN_ORO, UserList(Oferente).name)
             Exit Function
         ElseIf .PocionesMaximas >= 0 Then
             If CountHealthPotions(Oferente) > .PocionesMaximas Then
-                Call CancelarSolicitudReto(Oferente, UserList(Oferente).name & " tiene demasiadas pociones rojas (Cantidad máxima: " & .PocionesMaximas & ").")
+                Call CancelarSolicitudReto(Oferente, MSG_RETO_JUGADOR_DEMASIADAS_POCIONES, UserList(Oferente).name & Chr$(172) & .PocionesMaximas)
                 Exit Function
             End If
         End If
         Dim i As Integer
         For i = 0 To UBound(.Jugadores)
             If Not PuedeReto(.Jugadores(i).CurIndex.ArrayIndex) Then
-                Call CancelarSolicitudReto(Oferente, UserList(.Jugadores(i).CurIndex.ArrayIndex).name & " no puede entrar al reto en este momento.")
+                Call CancelarSolicitudReto(Oferente, MSG_RETO_JUGADOR_NO_PUEDE_ENTRAR, UserList(.Jugadores(i).CurIndex.ArrayIndex).name)
                 Exit Function
             ElseIf UserList(.Jugadores(i).CurIndex.ArrayIndex).Stats.GLD < .Apuesta Then
-                Call CancelarSolicitudReto(Oferente, UserList(.Jugadores(i).CurIndex.ArrayIndex).name & " no tiene las monedas de oro suficientes.")
+                Call CancelarSolicitudReto(Oferente, MSG_RETO_JUGADOR_SIN_ORO, UserList(.Jugadores(i).CurIndex.ArrayIndex).name)
                 Exit Function
             ElseIf .PocionesMaximas >= 0 Then
                 If CountHealthPotions(.Jugadores(i).CurIndex.ArrayIndex) > .PocionesMaximas Then
-                    Call CancelarSolicitudReto(Oferente, UserList(.Jugadores(i).CurIndex.ArrayIndex).name & " tiene demasiadas pociones rojas (Cantidad máxima: " & _
-                            .PocionesMaximas & ").")
+                    Call CancelarSolicitudReto(Oferente, MSG_RETO_JUGADOR_DEMASIADAS_POCIONES, UserList(.Jugadores(i).CurIndex.ArrayIndex).name & Chr$(172) & .PocionesMaximas)
                     Exit Function
                 End If
             End If
@@ -1113,22 +1180,31 @@ ErrHandler:
 End Function
 
 Private Function EquipoContrario(ByVal Equipo As e_EquipoReto) As e_EquipoReto
+    On Error GoTo EquipoContrario_Err
     If Equipo = e_EquipoReto.Izquierda Then
         EquipoContrario = e_EquipoReto.Derecha
     Else
         EquipoContrario = e_EquipoReto.Izquierda
     End If
+    Exit Function
+EquipoContrario_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.EquipoContrario", Erl)
 End Function
 
 Private Function ObtenerTamañoEquipo(ByVal Sala As Integer, ByVal Equipo As e_EquipoReto) As Integer
+    On Error GoTo ObtenerTamañoEquipo_Err
     If Equipo = e_EquipoReto.Izquierda Then
         ObtenerTamañoEquipo = Retos.Salas(Sala).TamañoEquipoIzq
     Else
         ObtenerTamañoEquipo = Retos.Salas(Sala).TamañoEquipoDer
     End If
+    Exit Function
+ObtenerTamañoEquipo_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.ObtenerTamañoEquipo", Erl)
 End Function
 
 Private Sub RevivirYLimpiar(ByVal UserIndex As Integer)
+    On Error GoTo RevivirYLimpiar_Err
     Call WriteStopped(UserIndex, False)
     ' 06.002 Ola 1: los DoTs/slows del motor y los caches de veneno no pasan de una ronda a otra
     ' (LimpiarEstadosAlterados solo cubre los estados legacy). Los encantamientos de arma/flechas
@@ -1142,6 +1218,9 @@ Private Sub RevivirYLimpiar(ByVal UserIndex As Integer)
     End If
     ' Si está muerto lo revivimos, sino lo curamos
     Call RevivirUsuario(UserIndex)
+    Exit Sub
+RevivirYLimpiar_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.RevivirYLimpiar", Erl)
 End Sub
 
 ' ---------------------------------------------------------------------------------------
@@ -1253,7 +1332,7 @@ Private Sub SaldarEloAbandono(ByVal Sala As Integer, ByVal UserIndex As Integer,
     Dim i As Integer, Total As Long
     With Retos.Salas(Sala)
         If Not .EloHabilitado Then Exit Sub
-        If .Finalizado Then Exit Sub
+        If .Fase <> e_FaseReto.EnJuego Then Exit Sub
         For i = 0 To UBound(.Jugadores)
             If .Jugadores(i).ArrayIndex = UserIndex Then
                 If .EloSaldado(i) Then Exit Sub
@@ -1444,4 +1523,189 @@ Private Function RetoRivalesMismoOrigen(ByVal Sala As Integer) As Boolean
 ErrHandler:
     RetoRivalesMismoOrigen = False
     Call TraceError(Err.Number, Err.Description, "ModRetos.RetoRivalesMismoOrigen", Erl)
+End Function
+
+' ---------------------------------------------------------------------------------------
+' Oficial 60fdb7b1: ciclo de vida de la sala y de la cola
+' ---------------------------------------------------------------------------------------
+Private Sub SacarDeReto(ByVal UserIndex As Integer)
+    On Error GoTo SacarDeReto_Err
+    With UserList(UserIndex)
+        .flags.EnReto = False
+        .flags.SalaReto = 0
+        .Counters.CuentaRegresiva = SIN_CUENTA_REGRESIVA
+    End With
+    Exit Sub
+SacarDeReto_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.SacarDeReto", Erl)
+End Sub
+
+Private Function ObtenerGanador(ByVal Sala As Integer) As e_EquipoReto
+    On Error GoTo ObtenerGanador_Err
+    If Retos.Salas(Sala).Puntaje < 0 Then
+        ObtenerGanador = e_EquipoReto.Izquierda
+    Else
+        ObtenerGanador = e_EquipoReto.Derecha
+    End If
+    Exit Function
+ObtenerGanador_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.ObtenerGanador", Erl)
+End Function
+
+Private Function EquipoTieneVivos(ByVal Sala As Integer, ByVal Equipo As e_EquipoReto) As Boolean
+    On Error GoTo EquipoTieneVivos_Err
+    Dim indiceJugador As Integer
+    With Retos.Salas(Sala)
+        ' El equipo izquierdo ocupa los indices pares y el derecho los impares
+        For indiceJugador = IIf(Equipo = e_EquipoReto.Izquierda, 0, 1) To UBound(.Jugadores) Step 2
+            If IsValidUserRef(.Jugadores(indiceJugador)) Then
+                If UserList(.Jugadores(indiceJugador).ArrayIndex).flags.Muerto = 0 Then
+                    EquipoTieneVivos = True
+                    Exit Function
+                End If
+            End If
+        Next
+    End With
+    Exit Function
+EquipoTieneVivos_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.EquipoTieneVivos", Erl)
+End Function
+
+Private Function ArmarNombresEquipo(ByVal Sala As Integer, ByVal Equipo As e_EquipoReto) As String
+    On Error GoTo ArmarNombresEquipo_Err
+    Dim indiceJugador As Integer
+    Dim nombres       As String
+    Dim ultimoNombre  As String
+    With Retos.Salas(Sala)
+        For indiceJugador = IIf(Equipo = e_EquipoReto.Izquierda, 0, 1) To UBound(.Jugadores) Step 2
+            If IsValidUserRef(.Jugadores(indiceJugador)) Then
+                If LenB(ultimoNombre) > 0 Then
+                    nombres = nombres & IIf(LenB(nombres) > 0, ", ", vbNullString) & ultimoNombre
+                End If
+                ultimoNombre = UserList(.Jugadores(indiceJugador).ArrayIndex).name
+            End If
+        Next
+    End With
+    If LenB(nombres) > 0 Then
+        ArmarNombresEquipo = nombres & " y " & ultimoNombre
+    Else
+        ArmarNombresEquipo = ultimoNombre
+    End If
+    Exit Function
+ArmarNombresEquipo_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.ArmarNombresEquipo", Erl)
+End Function
+
+Private Sub AbandonarDepositoItems(ByVal UserIndex As Integer, ByVal Sala As Integer)
+    On Error GoTo AbandonarDepositoItems_Err
+    Dim indiceJugador   As Integer
+    Dim tUser           As t_UserReference
+    Dim quedanGanadores As Boolean
+    Call SacarDeReto(UserIndex)
+    Call RevivirYLimpiar(UserIndex)
+    Call DevolverPosAnterior(UserIndex)
+    With Retos.Salas(Sala)
+        For indiceJugador = 0 To UBound(.Jugadores)
+            tUser = .Jugadores(indiceJugador)
+            If tUser.ArrayIndex = UserIndex Then
+                Call SetUserRef(.Jugadores(indiceJugador), 0)
+            ElseIf IsValidUserRef(tUser) Then
+                If UserList(tUser.ArrayIndex).flags.EnReto And UserList(tUser.ArrayIndex).flags.SalaReto = Sala Then
+                    quedanGanadores = True
+                End If
+            End If
+        Next
+    End With
+    If Not quedanGanadores Then
+        Call TerminarTiempoAgarrarItems(Sala)
+    End If
+    Exit Sub
+AbandonarDepositoItems_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.AbandonarDepositoItems", Erl)
+End Sub
+
+Private Function EsOferenteEnColaValido(ByVal Oferente As Integer, ByVal NombreOferente As String) As Boolean
+    On Error GoTo EsOferenteEnColaValido_Err
+    Dim referencia As t_UserReference
+    referencia = NameIndex(NombreOferente)
+    If Not IsValidUserRef(referencia) Then Exit Function
+    If referencia.ArrayIndex <> Oferente Then Exit Function
+    If UserList(Oferente).flags.SolicitudReto.Estado <> e_SolicitudRetoEstado.EnCola Then Exit Function
+    EsOferenteEnColaValido = True
+    Exit Function
+EsOferenteEnColaValido_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.EsOferenteEnColaValido", Erl)
+End Function
+
+Private Function NombreRepetidoEnReto(ByVal NombreOferente As String, ByRef Jugadores() As String) As String
+    On Error GoTo NombreRepetidoEnReto_Err
+    Dim indiceJugador     As Integer
+    Dim indiceComparacion As Integer
+    For indiceJugador = 0 To UBound(Jugadores)
+        If UCase$(Trim$(Jugadores(indiceJugador))) = UCase$(NombreOferente) Then
+            NombreRepetidoEnReto = Jugadores(indiceJugador)
+            Exit Function
+        End If
+        For indiceComparacion = indiceJugador + 1 To UBound(Jugadores)
+            If UCase$(Trim$(Jugadores(indiceJugador))) = UCase$(Trim$(Jugadores(indiceComparacion))) Then
+                NombreRepetidoEnReto = Jugadores(indiceJugador)
+                Exit Function
+            End If
+        Next
+    Next
+    Exit Function
+NombreRepetidoEnReto_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.NombreRepetidoEnReto", Erl)
+End Function
+
+
+Public Function AreChallengeOpponents(ByVal FirstUserIndex As Integer, ByVal SecondUserIndex As Integer) As Boolean
+    On Error GoTo AreChallengeOpponents_Err
+    With UserList(FirstUserIndex).flags
+        If Not .EnReto Or Not UserList(SecondUserIndex).flags.EnReto Then Exit Function
+        If .SalaReto <> UserList(SecondUserIndex).flags.SalaReto Then Exit Function
+        AreChallengeOpponents = (.EquipoReto <> UserList(SecondUserIndex).flags.EquipoReto)
+    End With
+    Exit Function
+AreChallengeOpponents_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.AreChallengeOpponents", Erl)
+End Function
+
+Public Function AreChallengeTeammates(ByVal FirstUserIndex As Integer, ByVal SecondUserIndex As Integer) As Boolean
+    On Error GoTo AreChallengeTeammates_Err
+    If FirstUserIndex = SecondUserIndex Then Exit Function
+    With UserList(FirstUserIndex).flags
+        If Not .EnReto Or Not UserList(SecondUserIndex).flags.EnReto Then Exit Function
+        If .SalaReto <> UserList(SecondUserIndex).flags.SalaReto Then Exit Function
+        AreChallengeTeammates = (.EquipoReto = UserList(SecondUserIndex).flags.EquipoReto)
+    End With
+    Exit Function
+AreChallengeTeammates_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.AreChallengeTeammates", Erl)
+End Function
+
+
+Public Function IsInChallengeFight(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo IsInChallengeFight_Err
+    With UserList(UserIndex).flags
+        If Not .EnReto Then Exit Function
+        If .SalaReto <= 0 Then Exit Function
+        IsInChallengeFight = (Retos.Salas(.SalaReto).Fase = e_FaseReto.EnJuego)
+    End With
+    Exit Function
+IsInChallengeFight_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.IsInChallengeFight", Erl)
+End Function
+
+
+Public Function IsInChallengeCountdown(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo IsInChallengeCountdown_Err
+    With UserList(UserIndex)
+        If Not .flags.EnReto Then Exit Function
+        ' La cuenta va de TiempoConteo a 0 (el "¡YA!" sale en 0) y después queda en SIN_CUENTA_REGRESIVA
+        IsInChallengeCountdown = (.Counters.CuentaRegresiva >= 0)
+    End With
+    Exit Function
+IsInChallengeCountdown_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.IsInChallengeCountdown", Erl)
 End Function

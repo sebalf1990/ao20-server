@@ -2377,12 +2377,22 @@ Public Enum e_EquipoReto
     Derecha
 End Enum
 
+' Official 60fdb7b1: phase of a challenge room. A challenge is finalized once (EnJuego -> Finalizando) and the
+' item pick-up phase (DepositoItems) is told apart from the fight.
+Public Enum e_FaseReto
+    Inactiva
+    EnJuego
+    Finalizando
+    DepositoItems
+End Enum
+
 Public Type t_SalaReto
     PosIzquierda As t_WorldPos
     PosDerecha As t_WorldPos
-    IndexBanquero As Integer
+    Banquero As t_NpcReference
     ' -----------------
     EnUso As Boolean
+    Fase As e_FaseReto
     Ronda As Byte
     Puntaje As Integer
     Apuesta As Long
@@ -2390,9 +2400,6 @@ Public Type t_SalaReto
     CaenItems As Boolean
     TiempoRestante As Long
     TiempoItems As Integer
-    ' Plan 05.002 ola 1: marca de cierre. El pozo se pagaba mas de una vez porque nada
-    ' impedia re-entrar a FinalizarReto sobre una sala ya finalizada.
-    Finalizado As Boolean
     TamañoEquipoIzq As Byte
     TamañoEquipoDer As Byte
     Jugadores() As t_UserReference
@@ -2880,6 +2887,7 @@ End Type
 Public Type t_UserFlags
     Nadando As Byte
     PescandoEspecial As Boolean
+    PescaEspecialStartTime As Long
     QuestOpenByObj As Boolean
     EnTorneo As Boolean
     stepToggle As Boolean
@@ -2933,6 +2941,7 @@ Public Type t_UserFlags
     Muerto As Byte '¿Esta muerto?
     Escondido As Byte '¿Esta escondido?
     Comerciando As Boolean '¿Esta comerciando?
+    UsingBank As Boolean '¿Tiene la bóveda abierta?
     UserLogged As Boolean '¿Esta online?
     FirstPacket As Boolean ' ¿El socket envió algun paquete válido?
     Meditando As Boolean
@@ -4145,6 +4154,14 @@ Public haciendoBK                             As Boolean
 Public MinimumPriceMao                        As Long
 Public GoldPriceMao                           As Long
 Public MinimumLevelMao                        As Integer
+Public MaximumPriceMao                        As Long
+
+Public Const DEFAULT_MINIMUM_PRICE_MAO        As Long = 40000
+Public Const DEFAULT_MAXIMUM_PRICE_MAO        As Long = 9999999
+Public Const DEFAULT_GOLD_PRICE_MAO           As Long = 20000
+Public Const DEFAULT_MINIMUM_LEVEL_MAO        As Integer = 20
+Public Const MAX_DISTANCE_SHOP_PJS            As Integer = 3
+
 Public ServerSoloGMs                          As Integer
 Public EnTesting                              As Boolean
 Public PendingConnectionTimeout               As Long

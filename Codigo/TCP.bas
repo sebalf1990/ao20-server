@@ -179,6 +179,7 @@ End Sub
 Private Sub AsignarItemInicial(ByVal UserIndex As Integer, ByRef NumItems As Integer, ByRef Item As t_InitialEquipItem)
     With UserList(UserIndex)
         .invent.Object(NumItems).ObjIndex = Item.ObjIndex
+        .invent.Object(NumItems).elementalTags = 0
         If Item.Equip = 1 Then
             .invent.Object(NumItems).Equipped = 0
             Call EquiparInvItem(UserIndex, NumItems)
@@ -929,16 +930,11 @@ ResetPacketRateData_Err:
 End Sub
 
 Sub ResetUserFlags(ByVal UserIndex As Integer)
-    '*************************************************
-    'Author: Unknown
-    'Last modified: 03/29/2006
-    'Resetea todos los valores generales y las stats
-    '03/15/2006 Maraxus - Uso de With para mayor performance y claridad.
-    '*************************************************
     On Error GoTo ResetUserFlags_Err
     With UserList(UserIndex).flags
         .LevelBackup = 0
         .Comerciando = False
+        .UsingBank = False
         .Ban = 0
         .Escondido = 0
         .DuracionEfecto = 0
@@ -1269,15 +1265,15 @@ Sub ClearAndSaveUser(ByVal UserIndex As Integer)
         Call ClearAttackerNpc(UserIndex)
         errordesc = "ERROR AL DESMONTAR"
         If .flags.Montado > 0 Then
-            Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
+            Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, True)
         End If
         errordesc = "ERROR AL CANCELAR SOLICITUD DE RETO"
         If .flags.EnReto Then
             Call AbandonarReto(UserIndex, True)
         ElseIf .flags.SolicitudReto.Estado <> e_SolicitudRetoEstado.Libre Then
-            Call CancelarSolicitudReto(UserIndex, .name & " se ha desconectado.")
+            Call CancelarSolicitudReto(UserIndex, MSG_RETO_JUGADOR_DESCONECTADO, .name)
         ElseIf IsValidUserRef(.flags.AceptoReto) Then
-            Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, .name & " se ha desconectado.")
+            Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, MSG_RETO_JUGADOR_DESCONECTADO, .name)
         End If
         errordesc = "ERROR AL SACAR MIMETISMO"
         If .flags.Mimetizado > 0 Then
@@ -1485,6 +1481,7 @@ Sub ResetCd(ByRef User As t_User)
 End Sub
 
 Sub ResetUserAutomatedActions(ByRef UserIndex As Integer)
+    On Error GoTo ResetUserAutomatedActions_Err
     With UserList(UserIndex)
         .AutomatedAction.IsActive = False
         .AutomatedAction.skill = 0
@@ -1494,8 +1491,10 @@ Sub ResetUserAutomatedActions(ByRef UserIndex As Integer)
         'old legacy system to check people working
         .Counters.Trabajando = 0
     End With
+    Exit Sub
+ResetUserAutomatedActions_Err:
+    Call TraceError(Err.Number, Err.Description, "TCP.ResetUserAutomatedActions", Erl)
 End Sub
-
 
 Sub VaciarInventario(ByVal UserIndex As Integer)
     Dim i As Long
@@ -1504,6 +1503,7 @@ Sub VaciarInventario(ByVal UserIndex As Integer)
             .invent.Object(i).amount = 0
             .invent.Object(i).Equipped = 0
             .invent.Object(i).ObjIndex = 0
+            .invent.Object(i).elementalTags = 0
         Next i
     End With
 End Sub

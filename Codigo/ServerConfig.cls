@@ -198,7 +198,6 @@ Public Function LoadSettings(ByVal Filename As String) As Long
     mSettings.Add "FISHING_POOL_ID", CInt(val(reader.GetValue("PESCA", "FishingID")))
     mSettings.Add "FISHING_MAP_SPECIAL_FISH1_ID", CInt(val(reader.GetValue("PESCA", "FishingMapSpecialFishID")))
     mSettings.Add "FISHING_SPECIALFISH1_REMPLAZO_ID", CInt(val(reader.GetValue("PESCA", "ReplacementSpecialFish")))
-    mSettings.Add "NPC_WATCHMAN_ID", CInt(val(reader.GetValue("PESCA", "NPCFishingWatcher")))
     mSettings.Add "NPC_SPELL_RANGE_X", CInt(val(reader.GetValue("AI", "NPCSpellRangeX", DEFAULT_NPC_SPELL_RANGE_X)))
     mSettings.Add "NPC_SPELL_RANGE_Y", CInt(val(reader.GetValue("AI", "NPCSpellRangeY", DEFAULT_NPC_SPELL_RANGE_Y)))
     mSettings.Add "NPC_VISION_RANGE_X", CInt(val(reader.GetValue("AI", "NPCVisionRangeX", DEFAULT_NPC_VISION_RANGE_X)))
@@ -275,8 +274,8 @@ Public Function LoadSettings(ByVal Filename As String) As Long
     mSettings.Add "FishingExp", CLng(val(reader.GetValue("JOBEXP", "FishingExp", 1)))
     mSettings.Add "MixingExp", CLng(val(reader.GetValue("JOBEXP", "MixingExp", 1)))
     mSettings.Add "ElseExp", CLng(val(reader.GetValue("JOBEXP", "ElseExp", 1)))
-    mSettings.Add "SpecialFishGoldMultiplier", CLng(val(reader.GetValue("JOBEXP", "SpecialFishGoldMultiplier", 1.2)))
-    mSettings.Add "SpecialFishExpMultiplier", CLng(val(reader.GetValue("JOBEXP", "SpecialFishExpMultiplier", 1)))
+    mSettings.Add "SpecialFishGoldMultiplier", CDbl(val(reader.GetValue("JOBEXP", "SpecialFishGoldMultiplier", 1.2)))
+    mSettings.Add "SpecialFishExpMultiplier", CDbl(val(reader.GetValue("JOBEXP", "SpecialFishExpMultiplier", 1)))
     Set reader = Nothing
     LoadSettings = 0
     DumpSettings

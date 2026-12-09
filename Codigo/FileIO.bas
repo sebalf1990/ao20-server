@@ -2374,14 +2374,30 @@ Sub AddFishingPoolsToMap(ByVal Map As Integer)
 End Sub
 
 Public Sub CreateFishingPool(ByVal Map As Integer)
-    Dim x, y As Integer
+    On Error GoTo CreateFishingPool_Err
+    Dim x             As Integer
+    Dim y             As Integer
+    Dim attempts      As Integer
+    Dim fishingPoolId As Integer
+    Dim poolObj       As t_Obj
+    fishingPoolId = SvrConfig.GetValue("FISHING_POOL_ID")
+    If fishingPoolId <= 0 Then Exit Sub
     Do
-        x = RandomNumber(12, 88)
-        y = RandomNumber(12, 88)
+        If attempts >= FISHING_POOL_MAX_SPAWN_ATTEMPTS Then
+            Call LogError("CreateFishingPool: no free water tile found on map " & Map)
+            Exit Sub
+        End If
+        attempts = attempts + 1
+        x = RandomNumber(FISHING_POOL_MIN_COORD, FISHING_POOL_MAX_COORD)
+        y = RandomNumber(FISHING_POOL_MIN_COORD, FISHING_POOL_MAX_COORD)
     Loop While MapData(x, y, Map).ObjInfo.ObjIndex <> 0 Or Not HayAgua(Map, x, y)
-    MapData(x, y, Map).ObjInfo.ObjIndex = SvrConfig.GetValue("FISHING_POOL_ID")
-    MapData(x, y, Map).ObjInfo.amount = ObjData(SvrConfig.GetValue("FISHING_POOL_ID")).VidaUtil
+    poolObj.ObjIndex = fishingPoolId
+    poolObj.Amount = ObjData(fishingPoolId).VidaUtil
+    Call MakeObj(poolObj, Map, x, y)
     MapData(x, y, Map).ObjInfo.data = &H7FFFFFFF ' Ultimo uso = Max Long
+    Exit Sub
+CreateFishingPool_Err:
+    Call TraceError(Err.Number, Err.Description, "FileIO.CreateFishingPool", Erl)
 End Sub
 
 Sub LoadPrivateKey()
@@ -2422,8 +2438,13 @@ Sub LoadSini()
     'Lee la version correcta del cliente
     ULTIMAVERSION = Lector.GetValue("INIT", "Version")
     MinimumPriceMao = val(Lector.GetValue("INIT", "MinimumPriceMao"))
+    MaximumPriceMao = val(Lector.GetValue("INIT", "MaximumPriceMao"))
     GoldPriceMao = val(Lector.GetValue("INIT", "GoldPriceMao"))
     MinimumLevelMao = val(Lector.GetValue("INIT", "MinimumLevelMao"))
+    If MinimumPriceMao <= 0 Then MinimumPriceMao = DEFAULT_MINIMUM_PRICE_MAO
+    If MaximumPriceMao <= MinimumPriceMao Then MaximumPriceMao = DEFAULT_MAXIMUM_PRICE_MAO
+    If GoldPriceMao <= 0 Then GoldPriceMao = DEFAULT_GOLD_PRICE_MAO
+    If MinimumLevelMao <= 0 Then MinimumLevelMao = DEFAULT_MINIMUM_LEVEL_MAO
     ServerSoloGMs = val(Lector.GetValue("init", "ServerSoloGMs"))
     DisconnectTimeout = val(Lector.GetValue("INIT", "DisconnectTimeout"))
     InstanceMapCount = val(Lector.GetValue("INIT", "InstanceMaps"))
@@ -3083,6 +3104,7 @@ Public Sub LoadPesca()
     count = val(IniFile.GetValue("PECES", "NumPeces"))
     MaxLvlCania = val(IniFile.GetValue("PECES", "Maxlvlcaña"))
     CountEspecial = 1
+    Erase PecesEspeciales
     ReDim PesoPeces(0 To MaxLvlCania) As Long
     ReDim PoderCanas(0 To MaxLvlCania) As Integer
     For i = 1 To MaxLvlCania
@@ -3121,6 +3143,9 @@ Public Sub LoadPesca()
         Next i
     Else
         ReDim Peces(0) As t_Obj
+    End If
+    If CountEspecial = 1 Then
+        ReDim PecesEspeciales(0) As t_Obj
     End If
     
     ' Cargar UniqueMapfish
