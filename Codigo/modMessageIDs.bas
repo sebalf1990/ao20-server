@@ -1631,3 +1631,14 @@ Public Const MSG_RETO_DESCALIFICADO_DESCONEXION As Integer = 2332
 Public Const MSG_RETO_JUGADOR_ABANDONO As Integer = 2333
 Public Const MSG_RETO_CUENTA_REGRESIVA As Integer = 2334
 Public Const MSG_APUESTA_MAXIMA_MONEDAS_ORO As Integer = 2335
+' Auto combate (repeticion automatica de la ultima accion contra NPC)
+Public Const MSG_AUTOCOMBAT_ARMED As Integer = 2297
+Public Const MSG_AUTOCOMBAT_CAPTURED As Integer = 2298
+Public Const MSG_AUTOCOMBAT_OFF As Integer = 2299
+Public Const MSG_AUTOCOMBAT_TARGET_DIED As Integer = 2300
+Public Const MSG_AUTOCOMBAT_OUT_OF_RANGE As Integer = 2301
+Public Const MSG_AUTOCOMBAT_OTHER_TARGET As Integer = 2302
+Public Const MSG_AUTOCOMBAT_NO_ARROWS As Integer = 2303
+Public Const MSG_AUTOCOMBAT_DAMAGE_RECEIVED As Integer = 2304
+Public Const MSG_AUTOCOMBAT_MEDITATION_CUT As Integer = 2305
+Public Const MSG_AUTOCOMBAT_CANT_MEDITATE As Integer = 2306

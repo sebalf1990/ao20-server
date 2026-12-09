@@ -56,6 +56,8 @@ Attribute VB_Name = "modAntitrampa"
 '    por AntitrampaLinea; los analiza tools\antitrampa\analizar.py. Sin avisos a GMs.
 Option Explicit
 
+Private m_SuprimirRechazoIntervalo As Boolean
+
 Public Enum e_AntitrampaAccion
     eAntitrampaLog = 0
     eAntitrampaAvisarGm = 1
@@ -512,9 +514,17 @@ Private Function NombreIntervalo(ByVal categoria As Long) As String
     End Select
 End Function
 
+' Auto-combate (modAutoCombat, lote E5 del merge oficial): el server consulta los IntervaloPermite* en cada
+' tick de 40 ms para saber si ya puede repetir la accion. Esos "no todavia" no son paquetes del cliente y
+' no deben contar como rechazos: ProcessAutoCombat apaga el conteo mientras corre y lo vuelve a prender.
+Public Sub AntitrampaSuprimirRechazoIntervalo(ByVal suprimir As Boolean)
+    m_SuprimirRechazoIntervalo = suprimir
+End Sub
+
 Public Sub AntitrampaRechazoIntervalo(ByVal UserIndex As Integer, ByVal categoria As e_AntitrampaIntervalo)
     On Error GoTo AntitrampaRechazoIntervalo_Err
     If UserIndex <= 0 Then Exit Sub
+    If m_SuprimirRechazoIntervalo Then Exit Sub
     Dim nowRaw As Long, i As Long, total As Long, detalle As String
     nowRaw = GetTickCountRaw()
     With UserList(UserIndex).Counters.Antitrampa
