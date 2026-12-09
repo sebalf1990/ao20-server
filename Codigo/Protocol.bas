@@ -2647,6 +2647,7 @@ Private Sub HandleDrop(ByVal UserIndex As Integer)
     Dim PacketCounter As Long
     Dim Packet_ID     As Long
     Dim TargetX       As Byte
+    Dim isDroppingShip As Boolean
     Dim TargetY       As Byte
     With UserList(UserIndex)
         Slot = reader.ReadInt8()
@@ -2728,11 +2729,15 @@ Private Sub HandleDrop(ByVal UserIndex As Integer)
                 'Call BanearIP(0, GetUserDisplayName(UserIndex), UserList(UserIndex).IP, UserList(UserIndex).Cuenta)
                 Call LogEdicionPaquete("El usuario " & GetUserRealName(UserIndex) & " editó el slot del inventario | Valor: " & Slot & ".")
             End If
-            '04-05-08 Ladder
             'Only drop valid slots
             If Slot <= UserList(UserIndex).CurrentInventorySlots And Slot > 0 Then
                 If .invent.Object(Slot).ObjIndex = 0 Then Exit Sub
+                isDroppingShip = (ObjData(.invent.Object(Slot).ObjIndex).OBJType = e_OBJType.otShips)
                 Call DropObj(UserIndex, Slot, amount, .pos.Map, TargetX, TargetY)
+                If isDroppingShip Then
+                    'Msg2392=¡Atención! Acabas de tirar tu embarcación.
+                    Call WriteLocaleMsg(UserIndex, MSG_SHIP_DROPPED_WARNING, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+                End If
             End If
         End If
     End With
