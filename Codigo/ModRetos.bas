@@ -36,7 +36,7 @@ Private Type t_HistorialReto
     Repeticiones As Integer
     UltimoTick   As Long
 End Type
-Private Const APUESTA_MAXIMA_DEFAULT    As Long = 1000000
+Private Const APUESTA_MAXIMA_DEFAULT    As Long = 100000000 'AO20: sin ApuestaMaxima en Retos.dat se conserva el tope vigente (el oficial usa 1000000)
 
 Public Retos          As t_Retos
 Private ListaDeEspera As New Dictionary
