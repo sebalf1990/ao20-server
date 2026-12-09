@@ -2193,7 +2193,6 @@ Public Sub CargarMapaFormatoCSM(ByVal Map As Long, ByVal MAPFl As String)
     MapInfo(Map).ResuCiudad = val(GetVar(DatPath & "Map.dat", "RESUCIUDAD", Map)) <> 0
     MapInfo(Map).letter_grh = MapDat.letter_grh
     MapInfo(Map).lluvia = MapDat.lluvia
-    MapInfo(map).Nieve = MapDat.Nieve
     MapInfo(Map).music_numberHi = MapDat.music_numberHi
     MapInfo(Map).music_numberLow = MapDat.music_numberLow
     MapInfo(Map).niebla = MapDat.niebla

@@ -1184,8 +1184,11 @@ Public Sub RecStamina(ByVal UserIndex As Integer, ByRef EnviarStats As Boolean, 
             End If
             .Counters.STACounter = 0
             If .Counters.Trabajando > 0 Or IsSet(.flags.StatusMask, ePreventEnergyRestore) Then Exit Sub
-            ' Bajo la lluvia y a la intemperie no se recupera energia
-            If IsUserExposedToRain(UserIndex) Then Exit Sub
+            ' Bajo la lluvia y a la intemperie no se recupera energia (solo con nuestra stamina activa:
+            ' con disable_hunger_thirst_stamina=1 EfectoStamina ya la deja siempre llena)
+            If Not HungerThirstStaminaDisabled Then
+                If IsUserExposedToRain(UserIndex) Then Exit Sub
+            End If
             EnviarStats = True
             Select Case .Stats.UserSkills(e_Skill.Supervivencia)
                 Case 0 To 10

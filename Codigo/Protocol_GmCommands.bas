@@ -2331,7 +2331,7 @@ Public Sub HandleRainToggle(ByVal UserIndex As Integer)
             Exit Sub
         End If
         Call LogGM(GetUserRealName(UserIndex), "/LLUVIA")
-        Call ToggleMapWeather(.pos.map, 0)
+        Call ToggleMapWeather(.pos.Map, 0)
     End With
     Exit Sub
 HandleRainToggle_Err:
@@ -3549,7 +3549,7 @@ Public Sub HandleNieveToggle(ByVal UserIndex As Integer)
             Exit Sub
         End If
         Call LogGM(GetUserRealName(UserIndex), "/NIEVE")
-        Call ToggleMapWeather(.pos.map, 0)
+        Call ToggleMapWeather(.pos.Map, 0)
     End With
     Exit Sub
 HandleNieveToggle_Err:
@@ -3566,7 +3566,7 @@ Public Sub HandleNieblaToggle(ByVal UserIndex As Integer)
             Exit Sub
         End If
         Call LogGM(GetUserRealName(UserIndex), "/NIEBLA")
-        Call ToggleMapWeather(.pos.map, WEATHER_CLOUD_LEAD_MINUTES)
+        Call ToggleMapWeather(.pos.Map, WEATHER_CLOUD_LEAD_MINUTES)
     End With
     Exit Sub
 HandleNieblaToggle_Err:

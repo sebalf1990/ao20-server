@@ -74,11 +74,15 @@ Private m_WeatherMapCount                      As Integer
 
 Public Sub BuildWeatherNeighbors(ByVal normalMapCount As Integer)
     On Error GoTo BuildWeatherNeighbors_Err
-    Dim mapIndex  As Integer
-    Dim TileX     As Integer
-    Dim TileY     As Integer
-    Dim exitMap   As Integer
-    Dim Direction As Integer
+    Dim mapIndex      As Integer
+    Dim TileX         As Integer
+    Dim TileY         As Integer
+    Dim exitMap       As Integer
+    Dim Direction     As Integer
+    Dim rainMaps      As Integer
+    Dim snowMaps      As Integer
+    Dim linkedMaps    As Integer
+    Dim neighborLinks As Integer
     m_WeatherMapCount = NumMaps
     ReDim m_MapNeighbors(1 To NumMaps, e_DirectionNorth To e_DirectionWest) As Integer
     ReDim m_MapRaining(1 To NumMaps) As Boolean
@@ -101,12 +105,24 @@ Public Sub BuildWeatherNeighbors(ByVal normalMapCount As Integer)
                 End If
             Next TileX
         Next TileY
+        If MapInfo(mapIndex).lluvia <> 0 Then rainMaps = rainMaps + 1
+        If MapInfo(mapIndex).Nieve <> 0 Then snowMaps = snowMaps + 1
+        If CountMapNeighbors(mapIndex) > 0 Then linkedMaps = linkedMaps + 1
+        neighborLinks = neighborLinks + CountMapNeighbors(mapIndex)
     Next mapIndex
     Call AgregarAConsola("Servidor - Clima: " & m_EligibleMapCount & " mapas con lluvia o nieve.")
+    Call LogThis(0, "[Clima] mapas normales=" & normalMapCount & " total=" & NumMaps & " elegibles=" & m_EligibleMapCount & " (lluvia=" & rainMaps & " nieve=" & snowMaps & ") mapas con vecinos=" & linkedMaps & " enlaces de vecinos=" & neighborLinks, vbLogEventTypeInformation)
     Exit Sub
 BuildWeatherNeighbors_Err:
     Call TraceError(Err.Number, Err.Description, "ModClimas.BuildWeatherNeighbors", Erl)
 End Sub
+
+Private Function CountMapNeighbors(ByVal mapIndex As Integer) As Integer
+    Dim Direction As Integer
+    For Direction = e_DirectionNorth To e_DirectionWest
+        If m_MapNeighbors(mapIndex, Direction) > 0 Then CountMapNeighbors = CountMapNeighbors + 1
+    Next Direction
+End Function
 
 Public Function GetBorderDirection(ByVal TileX As Integer, ByVal TileY As Integer) As Integer
     On Error GoTo GetBorderDirection_Err
