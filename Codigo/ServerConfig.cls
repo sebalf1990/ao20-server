@@ -49,6 +49,17 @@ Public Function GetValue(ByVal key As String) As Variant
     End If
 End Function
 
+' Changes the in-memory value of a key that LoadSettings already created (events, plan 2026-12-03). An unknown key is
+' logged and NOT added: a typo must not create a setting that nobody reads. The caller passes the same type the key has.
+Public Sub SetValue(ByVal key As String, ByVal value As Variant)
+    If mSettings Is Nothing Then Exit Sub
+    If Not mSettings.Exists(key) Then
+        Call LogError("ServerConfig.SetValue: unknown key " & key & " (not added)")
+        Exit Sub
+    End If
+    mSettings.Item(key) = value
+End Sub
+
 Private Sub DumpSettings()
     Debug.Assert Not mSettings Is Nothing
     Dim key

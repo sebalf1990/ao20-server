@@ -3963,7 +3963,7 @@ Public Sub HandleFinEvento(ByVal UserIndex As Integer)
             Exit Sub
         End If
         If EventoActivo Then
-            Call FinalizarEvento
+            Call FinalizarEvento(UserList(UserIndex).name)
         Else
             'Msg1002= No hay ningun evento activo.
             Call WriteLocaleMsg(UserIndex, MSG_NO_HAY_NINGUN_EVENTO_ACTIVO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)

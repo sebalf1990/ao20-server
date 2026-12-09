@@ -695,6 +695,10 @@ Private Function ExecuteAction(ByVal action As String, ByRef params As Dictionar
             ExecuteAction = ActionEcharPj(params)
         Case "toggle"
             ExecuteAction = ActionToggle(params, data)
+        Case "evento_iniciar"
+            ExecuteAction = ActionEventoIniciar(params, data)
+        Case "evento_fin"
+            ExecuteAction = ActionEventoFin(params, data)
         Case "bloquear_pj"
             ExecuteAction = ActionBloquearPj(params, data)
         Case "desbloquear_pj"
@@ -729,6 +733,12 @@ Private Function ActionEstado(ByRef data As String) As String
     data = data & "guardados_pendientes=" & IIf(HasAnyPendingSave(), "1", "0") & vbCrLf
     data = data & "bloqueos_admin=" & CountActiveLocks() & vbCrLf
     data = data & "hora=" & Format$(Now, "yyyy-mm-dd hh:nn:ss") & vbCrLf
+    data = data & "evento=" & IIf(EventoActivo, "1", "0") & vbCrLf
+    data = data & "evento_minutos_restantes=" & IIf(EventoActivo, CStr(TiempoRestanteEvento), "0") & vbCrLf
+    data = data & "exp_mult=" & CStr(SvrConfig.GetValue("ExpMult")) & vbCrLf
+    data = data & "oro_mult=" & CStr(SvrConfig.GetValue("GoldMult")) & vbCrLf
+    data = data & "drop_mult=" & CStr(SvrConfig.GetValue("DropMult")) & vbCrLf
+    data = data & "recoleccion_mult=" & CStr(SvrConfig.GetValue("RecoleccionMult")) & vbCrLf
 End Function
 
 ' item.K = id|name|map|x|y|level|privileges(number)|role. No IP, no UserIndex.
@@ -856,6 +866,49 @@ Private Function ActionToggle(ByRef params As Dictionary, ByRef data As String) 
         data = data & "grabado=0" & vbCrLf
         ActionToggle = "no_se_pudo_grabar"
     End If
+End Function
+
+' ---------------------------------------------------------------------------------------------
+' Multiplier events (evento_iniciar / evento_fin): same routines as /CREAREVENTO and /FINEVENTO, see ModEventos.bas
+' ---------------------------------------------------------------------------------------------
+
+' Params: tipo 1..7, multi (capped per type), minutos 1..2880. Errors: tipo_invalido, multi_invalida, duracion_invalida,
+' evento_activo (finish the current one first with evento_fin).
+Private Function ActionEventoIniciar(ByRef params As Dictionary, ByRef data As String) As String
+    Dim typeText As String
+    Dim multiText As String
+    Dim minutesText As String
+    Dim details As String
+    typeText = ParamText(params, "tipo")
+    multiText = ParamText(params, "multi")
+    minutesText = ParamText(params, "minutos")
+    If Not IsDigitsOnly(typeText, 3) Then
+        ActionEventoIniciar = "tipo_invalido"
+        Exit Function
+    End If
+    If Not IsDigitsOnly(multiText, 5) Then
+        ActionEventoIniciar = "multi_invalida"
+        Exit Function
+    End If
+    If Not IsDigitsOnly(minutesText, 6) Then
+        ActionEventoIniciar = "duracion_invalida"
+        Exit Function
+    End If
+    ActionEventoIniciar = IniciarEventoAdmin(CLng(typeText), CLng(minutesText), CLng(multiText), Left$(ParamText(params, "quien"), MAX_WHO_LEN), details)
+    If LenB(ActionEventoIniciar) > 0 Then Exit Function
+    data = data & "tipo=" & typeText & vbCrLf
+    data = data & "multi=" & multiText & vbCrLf
+    data = data & "minutos=" & minutesText & vbCrLf
+    data = data & "valores=" & details & vbCrLf
+End Function
+
+Private Function ActionEventoFin(ByRef params As Dictionary, ByRef data As String) As String
+    If Not EventoActivo Then
+        ActionEventoFin = "sin_evento"
+        Exit Function
+    End If
+    Call FinalizarEvento(Left$(ParamText(params, "quien"), MAX_WHO_LEN))
+    data = data & "valores=" & ValoresMultiplicadoresActuales() & vbCrLf
 End Function
 
 ' ---------------------------------------------------------------------------------------------
