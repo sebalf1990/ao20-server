@@ -717,7 +717,30 @@ Public Sub FinalizarReto(ByVal Sala As Integer, ByVal TiempoAgotado As Boolean)
 ErrorHandler:
     Call TraceError(Err.Number, Err.Description, "ModRetos.FinalizarReto", Erl)
     ' Si fallo a mitad de camino no dejamos la sala trabada (la fase ya impide pagar de nuevo).
-    If Retos.Salas(Sala).Fase = e_FaseReto.Finalizando Then Call SalaLiberada(Sala)
+    ' Antes de liberarla se saca a quien siga adentro: si no, quedaria con EnReto en una sala reasignada.
+    If Retos.Salas(Sala).Fase = e_FaseReto.Finalizando Then
+        Call ExpulsarJugadoresDeSala(Sala)
+        Call SalaLiberada(Sala)
+    End If
+End Sub
+
+' Saca de la arena a todo jugador valido que siga marcado en la sala (uso: recuperacion tras un error).
+Private Sub ExpulsarJugadoresDeSala(ByVal Sala As Integer)
+    On Error Resume Next
+    Dim indiceJugador As Integer
+    Dim tUser         As t_UserReference
+    With Retos.Salas(Sala)
+        For indiceJugador = 0 To UBound(.Jugadores)
+            tUser = .Jugadores(indiceJugador)
+            If IsValidUserRef(tUser) Then
+                If UserList(tUser.ArrayIndex).flags.EnReto And UserList(tUser.ArrayIndex).flags.SalaReto = Sala Then
+                    Call RevivirYLimpiar(tUser.ArrayIndex)
+                    Call SacarDeReto(tUser.ArrayIndex)
+                    Call DevolverPosAnterior(tUser.ArrayIndex)
+                End If
+            End If
+        Next indiceJugador
+    End With
 End Sub
 
 Public Sub TirarItemsEnPos(ByVal UserIndex As Integer, ByVal x As Byte, ByVal y As Byte)

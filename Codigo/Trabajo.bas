@@ -2298,7 +2298,7 @@ Public Function EntregarPezEspecial(ByVal UserIndex As Integer)
         If Not .flags.PescandoEspecial Then Exit Function
         obj.Amount = 1
         obj.ObjIndex = .Stats.NumObj_PezEspecial
-        elapsedTime = GetTickCountRaw() - .flags.PescaEspecialStartTime
+        elapsedTime = TicksElapsedLong(.flags.PescaEspecialStartTime, GetTickCountRaw())
         toolIndex = .invent.EquippedWorkingToolObjIndex
         .Stats.NumObj_PezEspecial = 0
         .flags.PescandoEspecial = False
