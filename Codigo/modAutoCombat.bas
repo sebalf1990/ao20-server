@@ -1,6 +1,13 @@
 Attribute VB_Name = "modAutoCombat"
 Option Explicit
 
+' AO20 (lote E5 del merge oficial): el oficial no tiene interruptor; aca vive bajo feature_toggle.ini
+' [TOGGLE50] auto_combat (0 = apagado). Apagado: el paquete se lee igual (Protocol), no se arma, no se
+' captura ni se repite, y lo que ya estaba armado se corta en el siguiente tick.
+Public Const FEATURE_AUTO_COMBAT As String = "auto_combat"
+' Msg2255 = "Funcion deshabilitada momentaneamente." (texto generico ya presente en el localindex).
+Private Const MSG_AUTOCOMBAT_FEATURE_DISABLED As Integer = MSG_SKIN_DELETE_DISABLED_TEMP
+
 Private Enum e_AutoRangedResult
     e_AutoRangedFired = 0
     e_AutoRangedWaiting = 1
@@ -72,6 +79,8 @@ Private Function GetAutoCombatStopMessage(ByVal stopReason As e_AutoCombatStopRe
         Case e_AutoCombatStopReason.e_AutoCombatStopUserDied, _
              e_AutoCombatStopReason.e_AutoCombatStopMapChanged
             GetAutoCombatStopMessage = MSG_AUTOCOMBAT_OFF
+        Case e_AutoCombatStopReason.e_AutoCombatStopFeatureDisabled
+            GetAutoCombatStopMessage = MSG_AUTOCOMBAT_FEATURE_DISABLED
         Case Else
             GetAutoCombatStopMessage = 0
     End Select
@@ -82,6 +91,11 @@ Public Sub ToggleAutoCombat(ByVal UserIndex As Integer)
 
     If IsAutoCombatEnabled(UserIndex) Then
         Call StopAutoCombat(UserIndex, e_AutoCombatStopReason.e_AutoCombatStopByUser)
+        Exit Sub
+    End If
+
+    If Not IsFeatureEnabled(FEATURE_AUTO_COMBAT) Then
+        Call WriteLocaleMsg(UserIndex, MSG_AUTOCOMBAT_FEATURE_DISABLED, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
         Exit Sub
     End If
 
@@ -112,6 +126,10 @@ Public Sub OnUserCombatActionOnNpc(ByVal UserIndex As Integer, ByVal actionType 
                 Exit Sub
 
             Case e_AutoCombatState.e_AutoCombatArmed
+                If Not IsFeatureEnabled(FEATURE_AUTO_COMBAT) Then
+                    Call StopAutoCombat(UserIndex, e_AutoCombatStopReason.e_AutoCombatStopFeatureDisabled)
+                    Exit Sub
+                End If
                 .actionType = actionType
                 .spellSlot = spellSlot
                 If spellSlot > 0 Then .SpellIndex = UserList(UserIndex).Stats.UserHechizos(spellSlot)
@@ -231,6 +249,9 @@ Private Function TryAutoRangedAttack(ByVal UserIndex As Integer, ByVal npcIndex 
         ' Sin stamina: espera sin mensaje para no spamear la consola cada tick.
         If .Stats.MinSta < 10 Then Exit Function
 
+        ' AO20: mismo rango que el disparo manual (InRangoVisionFullAction); fuera de el, espera.
+        If Not InRangoVisionFullAction(UserIndex, NpcList(npcIndex).pos.x, NpcList(npcIndex).pos.y) Then Exit Function
+
         ' El intervalo del arco se consume recien aca, cuando el disparo es seguro.
         If Not IntervaloPermiteUsarArcos(UserIndex) Then Exit Function
 
@@ -272,8 +293,13 @@ Private Function TryAutoRangedAttack(ByVal UserIndex As Integer, ByVal npcIndex 
                     Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessagePlayWave(ObjData(.EquippedWeaponObjIndex).CreaWav, UserList(UserIndex).pos.x, UserList(UserIndex).pos.y))
                 End If
                 If munitionSlot <> 0 Then
+                    ' AO20: igual que el disparo manual (flechas envenenadas/encantadas).
+                    If consumeAmmo Then
+                        Call OnPoisonedAmmoSwing(UserIndex, .Object(munitionSlot).ObjIndex)
+                        Call OnEnchantedAmmoSwing(UserIndex, .Object(munitionSlot).ObjIndex)
+                    End If
                     If consumeAmmo And Not IsConsumableFreeZone(UserIndex) Then
-                        Call QuitarUserInvItem(UserIndex, munitionSlot, 1)
+                        Call QuitarUserInvItem(UserIndex, munitionSlot, 1, True, "stack_agotado", MSG_POISON_ARROW_STACK_SPENT)
                     End If
                     If .Object(munitionSlot).Amount > 0 Then
                         .EquippedMunitionSlot = munitionSlot
@@ -304,9 +330,28 @@ Private Sub ProcessAutoMelee(ByVal UserIndex As Integer, ByVal npcIndex As Integ
 
     ' Solo pega con el NPC adyacente y de frente; si no, espera.
     If GetMeleeTargetNpc(UserIndex) <> npcIndex Then Exit Sub
+
+    ' AO20: mismas condiciones de equipo que HandleAttack. Si cambio a arco con municion o a una
+    ' herramienta, la accion capturada ya no aplica: se apaga.
+    With UserList(UserIndex).invent
+        If .EquippedWorkingToolObjIndex > 0 Then
+            Call StopAutoCombat(UserIndex, e_AutoCombatStopReason.e_AutoCombatStopByUser)
+            Exit Sub
+        End If
+        If .EquippedWeaponObjIndex > 0 Then
+            If ObjData(.EquippedWeaponObjIndex).Proyectil = 1 And ObjData(.EquippedWeaponObjIndex).Municion > 0 Then
+                Call StopAutoCombat(UserIndex, e_AutoCombatStopReason.e_AutoCombatStopByUser)
+                Exit Sub
+            End If
+            If IsItemInCooldown(UserList(UserIndex), .Object(.EquippedWeaponSlot)) Then Exit Sub
+        End If
+    End With
+
     If Not IntervaloPermiteAtacar(UserIndex, False) Then Exit Sub
     If Not IntervaloPermiteMagiaGolpe(UserIndex, False) Then Exit Sub
 
+    ' AO20: el golpe automatico queda en la foto de /denunciar igual que el manual.
+    Call DenunciaAccion(UserIndex, eDenAtaque, 0, 1)
     Call UsuarioAtaca(UserIndex)
     Exit Sub
 
@@ -316,6 +361,29 @@ End Sub
 
 Public Sub ProcessAutoCombat(ByVal UserIndex As Integer)
     On Error GoTo ProcessAutoCombat_Err
+
+    If UserList(UserIndex).AutoCombat.State = e_AutoCombatState.e_AutoCombatOff Then Exit Sub
+
+    ' AO20: toggle apagado en caliente con alguien armado o repitiendo: se corta en este tick.
+    If Not IsFeatureEnabled(FEATURE_AUTO_COMBAT) Then
+        Call StopAutoCombat(UserIndex, e_AutoCombatStopReason.e_AutoCombatStopFeatureDisabled)
+        Exit Sub
+    End If
+
+    ' AO20: las consultas de intervalo de este tick son del server, no del cliente: no cuentan
+    ' como rechazos en modAntitrampa.
+    Call AntitrampaSuprimirRechazoIntervalo(True)
+    Call ProcessAutoCombatTick(UserIndex)
+    Call AntitrampaSuprimirRechazoIntervalo(False)
+    Exit Sub
+
+ProcessAutoCombat_Err:
+    Call AntitrampaSuprimirRechazoIntervalo(False)
+    Call TraceError(Err.Number, Err.Description, "modAutoCombat.ProcessAutoCombat", Erl)
+End Sub
+
+Private Sub ProcessAutoCombatTick(ByVal UserIndex As Integer)
+    On Error GoTo ProcessAutoCombatTick_Err
 
     Dim npcIndex As Integer
 
@@ -374,8 +442,8 @@ Public Sub ProcessAutoCombat(ByVal UserIndex As Integer)
 
     Exit Sub
 
-ProcessAutoCombat_Err:
-    Call TraceError(Err.Number, Err.Description, "modAutoCombat.ProcessAutoCombat", Erl)
+ProcessAutoCombatTick_Err:
+    Call TraceError(Err.Number, Err.Description, "modAutoCombat.ProcessAutoCombatTick", Erl)
 End Sub
 
 Private Function IsAutoCombatTargetInVision(ByVal UserIndex As Integer, ByVal npcIndex As Integer) As Boolean
@@ -413,6 +481,9 @@ Private Sub ProcessAutoSpell(ByVal UserIndex As Integer, ByVal npcIndex As Integ
             Call WriteAutoCombatState(UserIndex, e_AutoCombatState.e_AutoCombatMeditating)
             Exit Sub
         End If
+
+        ' AO20: mismo rango que el click manual de Magia (InRangoVisionFull); fuera de el, espera.
+        If Not InRangoVisionFull(UserIndex, NpcList(npcIndex).pos.x, NpcList(npcIndex).pos.y) Then Exit Sub
 
         If Not IntervaloPermiteUsarArcos(UserIndex, False) Then Exit Sub
         If Not IntervaloPermiteGolpeMagia(UserIndex, False) Then Exit Sub

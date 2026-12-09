@@ -2378,6 +2378,7 @@ Public Enum e_AutoCombatStopReason
     e_AutoCombatStopMeditationCut = 9
     e_AutoCombatStopCantMeditate = 10
     e_AutoCombatStopDisconnected = 11
+    e_AutoCombatStopFeatureDisabled = 12 ' AO20: feature_toggle auto_combat apagado en caliente
 End Enum
 
 
