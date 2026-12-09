@@ -2377,12 +2377,22 @@ Public Enum e_EquipoReto
     Derecha
 End Enum
 
+' Official 60fdb7b1: phase of a challenge room. A challenge is finalized once (EnJuego -> Finalizando) and the
+' item pick-up phase (DepositoItems) is told apart from the fight.
+Public Enum e_FaseReto
+    Inactiva
+    EnJuego
+    Finalizando
+    DepositoItems
+End Enum
+
 Public Type t_SalaReto
     PosIzquierda As t_WorldPos
     PosDerecha As t_WorldPos
-    IndexBanquero As Integer
+    Banquero As t_NpcReference
     ' -----------------
     EnUso As Boolean
+    Fase As e_FaseReto
     Ronda As Byte
     Puntaje As Integer
     Apuesta As Long
@@ -2390,9 +2400,6 @@ Public Type t_SalaReto
     CaenItems As Boolean
     TiempoRestante As Long
     TiempoItems As Integer
-    ' Plan 05.002 ola 1: marca de cierre. El pozo se pagaba mas de una vez porque nada
-    ' impedia re-entrar a FinalizarReto sobre una sala ya finalizada.
-    Finalizado As Boolean
     TamañoEquipoIzq As Byte
     TamañoEquipoDer As Byte
     Jugadores() As t_UserReference
