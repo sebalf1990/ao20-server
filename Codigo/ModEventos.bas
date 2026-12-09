@@ -184,6 +184,7 @@ Private Function ComenzarEvento(ByVal Tipo As Long, ByVal Duracion As Long, ByVa
     Dim problema As String
     Dim aviso As String
     Dim antes As String
+    Dim aplicado As Boolean
     If EventoActivo Then
         ComenzarEvento = "evento_activo"
         Exit Function
@@ -198,6 +199,7 @@ Private Function ComenzarEvento(ByVal Tipo As Long, ByVal Duracion As Long, ByVa
     m_Multi = multi
     Call CapturarBaseEvento
     Call AplicarMultiplicadoresEvento
+    aplicado = True
     EventoAcutal.Tipo = CByte(Tipo)
     EventoAcutal.Duracion = CInt(Duracion)
     EventoAcutal.multiplicacion = CByte(multi)
@@ -222,6 +224,15 @@ Private Function ComenzarEvento(ByVal Tipo As Long, ByVal Duracion As Long, ByVa
 ComenzarEvento_Err:
     Call TraceError(Err.Number, Err.Description, "ModEventos.ComenzarEvento", Erl)
     ComenzarEvento = "error_interno"
+    ' Roll back: an event that failed half way must not leave multipliers applied with EventoActivo = False
+    ' (they would stick and the next event would multiply on top of them).
+    If aplicado Then
+        On Error Resume Next
+        Call RestaurarBaseEvento
+        EventoActivo = False
+        TiempoRestanteEvento = 0
+        frmMain.Evento.Enabled = False
+    End If
 End Function
 
 Public Sub CheckEvento(ByVal Hora As Byte)
@@ -372,6 +383,13 @@ Public Sub ForzarEvento(ByVal Tipo As Byte, ByVal Duracion As Integer, ByVal mul
         displayName = Quien
     End If
     problema = ComenzarEvento(Tipo, Duracion, multi, displayName, "comando " & displayName, detalle)
+    Select Case problema
+        Case vbNullString
+        Case "evento_activo"
+            Call WriteLocaleMsg(tUser.ArrayIndex, MSG_HAY_EVENTO_CURSO_FINALICELO_FINEVENTO_PRIMERO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos) ' Msg732=Ya hay un evento en curso. Finalicelo con /FINEVENTO primero.
+        Case Else
+            Call WriteLocaleMsg(tUser.ArrayIndex, MSG_HA_OCURRIDO_UN_ERROR_INTERNO_EN_EL_SERVIDOR_ESTAMOS_TRATANDO_DE_RESOLVERLO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos) ' Msg1784 generic internal error
+    End Select
     Exit Sub
 ForzarEvento_Err:
     Call TraceError(Err.Number, Err.Description, "ModEventos.ForzarEvento", Erl)
