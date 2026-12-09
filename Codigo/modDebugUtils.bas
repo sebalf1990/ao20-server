@@ -643,6 +643,8 @@ Public Function PacketID_to_string(ByVal PacketId As ClientPacketID) As String
             PacketID_to_string = "eModifyCastleWhiteList"
         Case ClientPacketID.eGuardianHeartbeat
             PacketID_to_string = "eGuardianHeartbeat"
+        Case ClientPacketID.eToggleAutoCombat
+            PacketID_to_string = "eToggleAutoCombat"
         Case Else
             PacketID_to_string = "Unknown ClientPacketID (" & CStr(PacketId) & ")"
     End Select
