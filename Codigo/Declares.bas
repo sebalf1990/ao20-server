@@ -1283,6 +1283,16 @@ Public Enum e_TipoHechizo
     uPhysicalSkill = 10
 End Enum
 
+' <<<<<< Hechizos de area >>>>>>
+Public Enum e_AreaAfecta
+    eAreaAfectaUsuarios = 1
+    eAreaAfectaNpcs = 2
+    eAreaAfectaAmbos = 3
+End Enum
+
+Public Const AREA_SPELL_FALLOFF_PER_TILE As Integer = 20  ' % de reduccion por tile de distancia al centro
+Public Const PERCENT_BASE                As Integer = 100
+
 Public Const MAX_MENSAJES_FORO   As Byte = 35
 Public Const MAXUSERHECHIZOS     As Byte = 40
 
@@ -1376,6 +1386,8 @@ Public Enum e_NPCType
     
     Transporter = 26
 End Enum
+
+Public Const NPC_HOSTILE_FLAG As Byte = 1
 
 Public Const MIN_APUÑALAR As Byte = 10
 '********** CONSTANTANTES ***********
@@ -2403,6 +2415,7 @@ End Type
 Public Type t_Retos
     TamañoMaximoEquipo As Byte
     ApuestaMinima As Long
+    ApuestaMaxima As Long
     ImpuestoApuesta As Single
     DuracionMaxima As Long
     TiempoConteo As Byte

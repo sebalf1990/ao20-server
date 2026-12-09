@@ -496,6 +496,18 @@ Dim poisonRestored              As Boolean
                 .invent.EquippedSaddleSlot = 0
             End If
         End If
+        ' Guardado montado pero la montura ya no está: se conecta desmontado
+        If .flags.Montado = 1 And .invent.EquippedSaddleSlot = 0 Then
+            .flags.Montado = 0
+            .invent.EquippedSaddleObjIndex = 0
+            If .flags.Muerto = 0 Then
+                If .invent.EquippedArmorObjIndex > 0 Then
+                    .Char.body = ObtenerRopaje(UserIndex, ObjData(.invent.EquippedArmorObjIndex))
+                Else
+                    Call SetNakedBody(UserList(UserIndex))
+                End If
+            End If
+        End If
         If .invent.EquippedWorkingToolSlot > 0 Then
             If .invent.Object(.invent.EquippedWorkingToolSlot).ObjIndex Then
                 .invent.EquippedWorkingToolObjIndex = .invent.Object(.invent.EquippedWorkingToolSlot).ObjIndex
@@ -1974,7 +1986,7 @@ Sub UserDie(ByVal UserIndex As Integer)
         Call Desequipar(UserIndex, .invent.EquippedRingAccesorySlot)
         'desequipar montura
         If .flags.Montado > 0 Then
-            Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot)
+            Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
         End If
         ' << Reseteamos los posibles FX sobre el personaje >>
         If .Char.loops = INFINITE_LOOPS Then
@@ -2437,9 +2449,10 @@ Sub WarpUserChar(ByVal UserIndex As Integer, ByVal Map As Integer, ByVal x As In
         If .NroMascotas > 0 Then Call WarpMascotas(UserIndex)
         If MapInfo(Map).zone = "DUNGEON" Or _
            (MapData(x, y, Map).trigger >= e_Trigger.PESCAINVALIDA And _
-            MapData(x, y, Map).trigger <> e_Trigger.ONLY_PATREON_TILE) Then
+            MapData(x, y, Map).trigger <> e_Trigger.ONLY_PATREON_TILE And _
+            MapData(x, y, Map).trigger <> e_Trigger.VALIDOPUENTE) Then
             If .flags.Montado > 0 Then
-                Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot)
+                Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
             End If
         End If
     End With

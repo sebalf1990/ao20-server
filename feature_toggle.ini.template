@@ -3,7 +3,7 @@
 ' el server lo crea desde este template al boot y lo loguea como WARNING.
 ' elemental_system viene APAGADO a proposito: encenderlo es un gate del dueno, no del deploy.
 [INIT]
-TOGGLECOUNT=48
+TOGGLECOUNT=49
 [TOGGLE1]
 name=bandit_unequip_bonus
 value=1
@@ -148,3 +148,6 @@ value=0
 [TOGGLE48]
 name=locked_items_to_bank
 value=0
+[TOGGLE49]
+name=worker_sale_bonus
+value=1

@@ -2456,7 +2456,6 @@ End Sub
 Sub LoadFeatureToggles()
     On Error GoTo LoadFeatureToggles_Err
     Dim Lector   As clsIniManager
-    Dim Temporal As Long
     Set FeatureToggles = New Dictionary
     Call WorkFatigue_ResetToggleCache
     Call ElementalToggleCache_Reset
@@ -2794,6 +2793,7 @@ Sub LoadIntervalos()
     Call WorkFatigue_SetConfig(val(Lector.GetValue("WORKFATIGUE", "MinMinutos", CStr(WF_DEFAULT_MIN_MINUTES))), val(Lector.GetValue("WORKFATIGUE", "MaxMinutos", CStr(WF_DEFAULT_MAX_MINUTES))), val(Lector.GetValue("WORKFATIGUE", "SegundosDescanso", CStr(WF_DEFAULT_REST_SECONDS))))
     IntervalChangeGlobalQuestsState = val(Lector.GetValue("INTERVALOS", "IntervalChangeGlobalQuestsState"))
     IntervalPhoenixSpawn = val(Lector.GetValue("INTERVALOS", "IntervalPhoenixSpawn"))
+    IntervalPhoenixSpawnJitter = val(Lector.GetValue("INTERVALOS", "IntervalPhoenixSpawnJitter"))
     IntervalUnderworldSpawn = val(Lector.GetValue("INTERVALOS", "IntervalUnderworldSpawn"))
     '&&&&&&&&&&&&&&&&&&&&& FIN TIMERS &&&&&&&&&&&&&&&&&&&&&&&
     Set Lector = Nothing
@@ -3319,7 +3319,7 @@ Public Sub CargarDonadores()
     End If
 End Sub
 
-Public Function IsFeatureEnabled(ByVal featureName As String)
+Public Function IsFeatureEnabled(ByVal featureName As String) As Boolean
     ' Step 6 (plan 20.002): veneno unificado bajo el toggle maestro elemental.
     ' "new_poison_system" quedo aliased a "elemental_system" (un solo interruptor;
     ' elemental_system=0 => veneno ancestral/legacy). Reversible: borrar la linea alias.

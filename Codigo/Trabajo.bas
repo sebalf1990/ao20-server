@@ -222,7 +222,7 @@ Public Sub DoNavega(ByVal UserIndex As Integer, ByRef Barco As t_ObjData, ByVal 
             .invent.EquippedShipObjIndex = .invent.Object(Slot).ObjIndex
             .invent.EquippedShipSlot = Slot
             If .flags.Montado > 0 Then
-                Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot)
+                Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
             End If
             If .flags.Mimetizado <> e_EstadoMimetismo.Desactivado Then
                 'Msg1027= Pierdes el efecto del mimetismo.
@@ -1785,8 +1785,11 @@ Public Sub DoRobar(ByVal LadronIndex As Integer, ByVal VictimaIndex As Integer)
                             n = prevGold - ProtectedGold
                             UserList(VictimaIndex).Stats.GLD = ProtectedGold
                         End If
-                        .Stats.GLD = .Stats.GLD + n
-                        If .Stats.GLD > MAXORO Then .Stats.GLD = MAXORO
+                        ' El tope solo limita lo que se suma: nunca baja el oro que el ladrón ya tenía
+                        If .Stats.GLD < MAXORO Then
+                            .Stats.GLD = .Stats.GLD + n
+                            If .Stats.GLD > MAXORO Then .Stats.GLD = MAXORO
+                        End If
                         Call WriteLocaleMsg(LadronIndex, MSG_LE_HAS_ROBADO_MONEDAS_DE_ORO_A, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Rojo_Salmon, PonerPuntos(n) & "¬" & UserList(VictimaIndex).name) ' Msg1458=Le has robado ¬1 monedas de oro a ¬2
                         Call WriteLocaleMsg(VictimaIndex, MSG_TE_HA_ROBADO_MONEDAS_DE_ORO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Rojo_Salmon, UserList(LadronIndex).name & "¬" & PonerPuntos(n)) 'Msg1530=¬1 te ha robado ¬2 monedas de oro.
                         Call WriteUpdateGold(LadronIndex) 'Le actualizamos la billetera al ladron
@@ -1975,23 +1978,28 @@ DoMeditar_Err:
     Call TraceError(Err.Number, Err.Description, "Trabajo.DoMeditar", Erl)
 End Sub
 
-Public Sub DoMontar(ByVal UserIndex As Integer, ByRef Montura As t_ObjData, ByVal Slot As Integer)
+Public Sub DoMontar(ByVal UserIndex As Integer, ByRef Montura As t_ObjData, ByVal Slot As Integer, Optional ByVal Forzado As Boolean = False)
     On Error GoTo DoMontar_Err
     With UserList(UserIndex)
-        If CanUseObject(UserIndex, .invent.Object(Slot).ObjIndex, True) > 0 Then
-            Exit Sub
+        ' Un desmonte forzado por el sistema nunca puede terminar montando al personaje
+        If Forzado And .flags.Montado = 0 Then Exit Sub
+        If Not Forzado Then
+            If CanUseObject(UserIndex, .invent.Object(Slot).ObjIndex, True) > 0 Then
+                Exit Sub
+            End If
         End If
         If .flags.Montado = 0 And .Counters.EnCombate > 0 Then
             Call WriteLocaleMsg(UserIndex, MSG_COMBATE_DEBES_AGUARDAR_SEGUNDO_MONTAR, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_New_Naranja, .Counters.EnCombate)  ' Msg1466=Estás en combate, debes aguardar ¬1 segundo(s) para montar...
             Exit Sub
         End If
-        If .flags.EnReto Then
+        If .flags.EnReto And Not Forzado Then
             ' Msg652=No podés montar en un reto.
             Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_MONTAR_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
             Exit Sub
         End If
         If .flags.Montado = 0 And (MapData(.pos.x, .pos.y, .pos.Map).trigger > e_Trigger.PESCAINVALIDA) _
-           And MapData(.pos.x, .pos.y, .pos.Map).trigger <> e_Trigger.ONLY_PATREON_TILE Then
+           And MapData(.pos.x, .pos.y, .pos.Map).trigger <> e_Trigger.ONLY_PATREON_TILE _
+           And MapData(.pos.x, .pos.y, .pos.Map).trigger <> e_Trigger.VALIDOPUENTE Then
             ' Msg653=No podés montar aquí.
             Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_MONTAR_AQUI, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub

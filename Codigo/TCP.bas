@@ -1269,7 +1269,7 @@ Sub ClearAndSaveUser(ByVal UserIndex As Integer)
         Call ClearAttackerNpc(UserIndex)
         errordesc = "ERROR AL DESMONTAR"
         If .flags.Montado > 0 Then
-            Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot)
+            Call DoMontar(UserIndex, ObjData(.invent.EquippedSaddleObjIndex), .invent.EquippedSaddleSlot, Forzado:=True)
         End If
         errordesc = "ERROR AL CANCELAR SOLICITUD DE RETO"
         If .flags.EnReto Then
@@ -1333,7 +1333,7 @@ Sub ClearAndSaveUser(ByVal UserIndex As Integer)
     Exit Sub
 ErrHandler:
     'Call LogError("Error en CloseUser. Nï¿½mero " & Err.Number & ". Descripciï¿½n: " & Err.Description & ". Detalle:" & errordesc)
-    Call TraceError(Err.Number, Err.Description & ". Detalle:" & errordesc, Erl)
+    Call TraceError(Err.Number, Err.Description & ". Detalle:" & errordesc, "TCP.ClearAndSaveUser", Erl)
     Resume Next ' TODO: Provisional hasta solucionar bugs graves
 End Sub
 
@@ -1393,7 +1393,7 @@ Sub CloseUser(ByVal UserIndex As Integer)
     Exit Sub
 ErrHandler:
     'Call LogError("Error en CloseUser. Nï¿½mero " & Err.Number & ". Descripciï¿½n: " & Err.Description & ". Detalle:" & errordesc)
-    Call TraceError(Err.Number, Err.Description & ". Detalle:" & errordesc, Erl)
+    Call TraceError(Err.Number, Err.Description & ". Detalle:" & errordesc, "TCP.CloseUser", Erl)
     Resume Next ' TODO: Provisional hasta solucionar bugs graves
 End Sub
 

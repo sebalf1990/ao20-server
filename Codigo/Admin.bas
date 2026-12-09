@@ -104,6 +104,7 @@ Public IntervaloMensajeGlobal        As Long
 Public Const IntervaloConsultaGM     As Long = 300000
 Public IntervalAutomatedAction       As Long
 Public IntervalPhoenixSpawn          As Long
+Public IntervalPhoenixSpawnJitter    As Long
 Public IntervalUnderworldSpawn       As Long
 Public IntervalChangeGlobalQuestsState       As Long
 'BALANCE

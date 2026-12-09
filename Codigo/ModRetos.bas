@@ -26,7 +26,6 @@ Attribute VB_Name = "ModRetos"
 '
 '
 Option Explicit
-Private Const APUESTA_MAXIMA = 100000000
 ' Plan 27.001 ola 6 (05.002): tabla del enfriamiento anti win-trading. La clave es el CONJUNTO
 ' exacto de participantes: si cambia uno solo es otro enfrentamiento y arranca de cero.
 ' Es tabla fija a proposito: 256 entradas sobran para una ventana de 45 minutos.
@@ -37,6 +36,7 @@ Private Type t_HistorialReto
     Repeticiones As Integer
     UltimoTick   As Long
 End Type
+Private Const APUESTA_MAXIMA_DEFAULT    As Long = 100000000 'AO20: sin ApuestaMaxima en Retos.dat se conserva el tope vigente (el oficial usa 1000000)
 
 Public Retos          As t_Retos
 Private ListaDeEspera As New Dictionary
@@ -52,6 +52,8 @@ Public Sub CargarInfoRetos()
     With Retos
         .TamañoMaximoEquipo = val(File.GetValue("Retos", "MaximoEquipo"))
         .ApuestaMinima = val(File.GetValue("Retos", "ApuestaMinima"))
+        .ApuestaMaxima = val(File.GetValue("Retos", "ApuestaMaxima"))
+        If .ApuestaMaxima <= 0 Then .ApuestaMaxima = APUESTA_MAXIMA_DEFAULT
         .ImpuestoApuesta = val(File.GetValue("Retos", "ImpuestoApuesta"))
         .DuracionMaxima = val(File.GetValue("Retos", "DuracionMaxima"))
         .TiempoGuardarItems = LeerRetoAcotado(File, "TiempoGuardarItems", 60, 32767)
@@ -114,7 +116,7 @@ Public Sub CrearReto(ByVal UserIndex As Integer, JugadoresStr As String, ByVal A
         Dim Jugadores() As String: Jugadores = Split(JugadoresStr, ";", TamanoReal)
         If UBound(Jugadores) > TamanoReal - 1 Or UBound(Jugadores) Mod 2 = 1 Then Exit Sub
         Dim MaxIndexEquipo As Integer: MaxIndexEquipo = UBound(Jugadores) \ 2
-        If Apuesta < Retos.ApuestaMinima Or Apuesta > APUESTA_MAXIMA Then
+        If Apuesta < Retos.ApuestaMinima Or Apuesta > Retos.ApuestaMaxima Then
             Call WriteLocaleMsg(UserIndex, MSG_APUESTA_MINIMA_MONEDAS_ORO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, PonerPuntos(Retos.ApuestaMinima)) ' Msg1958=La apuesta mínima es de ¬1 monedas de oro.
             Exit Sub
         End If
@@ -125,7 +127,7 @@ Public Sub CrearReto(ByVal UserIndex As Integer, JugadoresStr As String, ByVal A
             Exit Sub
         End If
         If PocionesMaximas >= 0 Then
-            If TieneObjetos(38, PocionesMaximas + 1, UserIndex) Then
+            If CountHealthPotions(UserIndex) > PocionesMaximas Then
                 Call WriteLocaleMsg(UserIndex, MSG_TIENES_DEMASIADAS_POCIONES_ROJAS_CANTIDAD_MAXIMA_1443, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, PocionesMaximas) ' Msg1443=Tienes demasiadas pociones rojas (Cantidad máxima: ¬1).
                 Exit Sub
             End If
@@ -234,7 +236,7 @@ Public Sub AceptarReto(ByVal UserIndex As Integer, OferenteName As String)
             Exit Sub
         End If
         If .PocionesMaximas >= 0 Then
-            If TieneObjetos(38, .PocionesMaximas + 1, UserIndex) Then
+            If CountHealthPotions(UserIndex) > .PocionesMaximas Then
                 Call WriteLocaleMsg(UserIndex, MSG_TIENES_DEMASIADAS_POCIONES_ROJAS_CANTIDAD_MAXIMA, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, .PocionesMaximas) ' Msg1963=Tienes demasiadas pociones rojas (Cantidad máxima: ¬1).
                 Exit Sub
             End If
@@ -417,7 +419,7 @@ Private Sub IniciarReto(ByVal Oferente As Integer, ByVal Sala As Integer)
             Call WriteLocaleMsg(tUser.ArrayIndex, MSG_OTORGAS_MONEDAS_ORO_POZO_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, ApuestaStr) ' Msg1966=Otorgas ¬1 monedas de oro al pozo del reto.
             ' Desmontamos
             If UserList(tUser.ArrayIndex).flags.Montado <> 0 Then
-                Call DoMontar(tUser.ArrayIndex, ObjData(UserList(tUser.ArrayIndex).invent.EquippedSaddleObjIndex), UserList(tUser.ArrayIndex).invent.EquippedSaddleSlot)
+                Call DoMontar(tUser.ArrayIndex, ObjData(UserList(tUser.ArrayIndex).invent.EquippedSaddleObjIndex), UserList(tUser.ArrayIndex).invent.EquippedSaddleSlot, Forzado:=True)
             End If
             ' Dejamos de navegar
             If UserList(tUser.ArrayIndex).flags.Nadando <> 0 Or UserList(tUser.ArrayIndex).flags.Navegando <> 0 Then
@@ -1082,7 +1084,7 @@ Private Function TodosPuedenReto(ByVal Oferente As Integer) As Boolean
             Call CancelarSolicitudReto(Oferente, UserList(Oferente).name & " no tiene las monedas de oro suficientes.")
             Exit Function
         ElseIf .PocionesMaximas >= 0 Then
-            If TieneObjetos(38, .PocionesMaximas + 1, Oferente) Then
+            If CountHealthPotions(Oferente) > .PocionesMaximas Then
                 Call CancelarSolicitudReto(Oferente, UserList(Oferente).name & " tiene demasiadas pociones rojas (Cantidad máxima: " & .PocionesMaximas & ").")
                 Exit Function
             End If
@@ -1096,7 +1098,7 @@ Private Function TodosPuedenReto(ByVal Oferente As Integer) As Boolean
                 Call CancelarSolicitudReto(Oferente, UserList(.Jugadores(i).CurIndex.ArrayIndex).name & " no tiene las monedas de oro suficientes.")
                 Exit Function
             ElseIf .PocionesMaximas >= 0 Then
-                If TieneObjetos(38, .PocionesMaximas + 1, .Jugadores(i).CurIndex.ArrayIndex) Then
+                If CountHealthPotions(.Jugadores(i).CurIndex.ArrayIndex) > .PocionesMaximas Then
                     Call CancelarSolicitudReto(Oferente, UserList(.Jugadores(i).CurIndex.ArrayIndex).name & " tiene demasiadas pociones rojas (Cantidad máxima: " & _
                             .PocionesMaximas & ").")
                     Exit Function
@@ -1362,6 +1364,26 @@ Private Sub RegistrarEnfrentamiento(ByVal Clave As String)
     HistorialRetos(Libre).Repeticiones = 1
     HistorialRetos(Libre).UltimoTick = Ahora
 End Sub
+Private Function CountHealthPotions(ByVal UserIndex As Integer) As Long
+    On Error GoTo CountHealthPotions_Err
+    Dim inventorySlot As Integer
+    Dim itemIndex     As Integer
+    Dim potionCount   As Long
+    With UserList(UserIndex)
+        For inventorySlot = 1 To .CurrentInventorySlots
+            itemIndex = .invent.Object(inventorySlot).ObjIndex
+            If itemIndex > 0 Then
+                If ObjData(itemIndex).OBJType = e_OBJType.otPotions And ObjData(itemIndex).TipoPocion = e_PotionType.ModifiesHp Then
+                    potionCount = potionCount + .invent.Object(inventorySlot).Amount
+                End If
+            End If
+        Next
+    End With
+    CountHealthPotions = potionCount
+    Exit Function
+CountHealthPotions_Err:
+    Call TraceError(Err.Number, Err.Description, "ModRetos.CountHealthPotions", Erl)
+End Function
 
 ' Deshace UN registro de RegistrarEnfrentamiento (reto cancelado antes de empezar).
 Private Sub DeshacerEnfrentamiento(ByVal Clave As String)
