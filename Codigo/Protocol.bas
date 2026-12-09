@@ -8775,47 +8775,9 @@ HandleDeleteItem_Err:
 End Sub
 
 Public Sub HandleActionOnGroupFrame(ByVal UserIndex As Integer)
-    On Error GoTo HandleActionOnGroupFrame_Err:
-    Dim TargetGroupMember As Byte
-    TargetGroupMember = reader.ReadInt8
-    With UserList(UserIndex)
-        If Not .Grupo.EnGrupo Then Exit Sub
-        If Not IsFeatureEnabled("target_group_frames") Then Exit Sub
-        If TargetGroupMember = 0 Then Exit Sub
-        If Not IsValidUserRef(.Grupo.Lider) Then Exit Sub
-        If UserList(.Grupo.Lider.ArrayIndex).Grupo.CantidadMiembros < TargetGroupMember Then Exit Sub
-        If Not IsValidUserRef(UserList(.Grupo.Lider.ArrayIndex).Grupo.Miembros(TargetGroupMember)) Then Exit Sub
-        If UserList(.Grupo.Lider.ArrayIndex).Grupo.Miembros(TargetGroupMember).ArrayIndex = UserIndex Then Exit Sub
-        If UserMod.IsStun(.flags, .Counters) Then Exit Sub
-        If .flags.Muerto = 1 Or .flags.Descansar Then Exit Sub
-        Dim targetUserIndex As Integer
-        targetUserIndex = UserList(.Grupo.Lider.ArrayIndex).Grupo.Miembros(TargetGroupMember).ArrayIndex
-        If Abs(.pos.Map <> UserList(targetUserIndex).pos.Map) Then Exit Sub
-        If Abs(.pos.x - UserList(targetUserIndex).pos.x) > RANGO_VISION_X Or Abs(.pos.y - UserList(targetUserIndex).pos.y) > RANGO_VISION_Y Then Exit Sub
-        If Not IntervaloPermiteUsarArcos(UserIndex, False) Then Exit Sub
-        If Not IntervaloPermiteGolpeMagia(UserIndex, False) Then Exit Sub
-        If Not IntervaloPermiteLanzarSpell(UserIndex) Then Exit Sub
-        If .flags.Meditando Then
-            .flags.Meditando = False
-            .Char.FX = 0
-            Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessageMeditateToggle(.Char.charindex, 0))
-        End If
-        .flags.TargetUser = UserList(.Grupo.Lider.ArrayIndex).Grupo.Miembros(TargetGroupMember)
-        If .flags.Hechizo > 0 Then
-            If Not IsSet(Hechizos(UserList(UserIndex).Stats.UserHechizos(.flags.Hechizo)).SpellRequirementMask, e_SpellRequirementMask.eIsBindable) Then
-                Call WriteLocaleMsg(UserIndex, MsgBindableHotkeysOnly, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-                Call WriteWorkRequestTarget(UserIndex, 0)
-                Exit Sub
-            End If
-            .Counters.controlHechizos.HechizosTotales = .Counters.controlHechizos.HechizosTotales + 1
-            Call LanzarHechizo(.flags.Hechizo, UserIndex)
-            Call WriteWorkRequestTarget(UserIndex, 0)
-            .flags.Hechizo = 0
-        Else
-            ' Msg587=¡Primero selecciona el hechizo que quieres lanzar!
-            Call WriteLocaleMsg(UserIndex, MSG_PRIMERO_SELECCIONA_HECHIZO_QUIERES_LANZAR, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_FIGHT)
-        End If
-    End With
+    On Error GoTo HandleActionOnGroupFrame_Err
+    ' Funcion removida: solo se consume el byte para no desincronizar la lectura si un cliente viejo lo envia
+    Call reader.ReadInt8
     Exit Sub
 HandleActionOnGroupFrame_Err:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleActionOnGroupFrame UserId:" & UserIndex, Erl)

@@ -158,7 +158,7 @@ Public Sub FinishQuest(ByVal UserIndex As Integer, ByVal QuestIndex As Integer, 
         'Check required skill
         If .RequiredSkill.SkillType > 0 Then
             If UserList(UserIndex).Stats.UserSkills(.RequiredSkill.SkillType) < .RequiredSkill.RequiredValue Then
-                Call WriteLocaleChatOverHead(UserIndex, MsgRequiredSkill, SkillsNames(.RequiredSkill.SkillType), NpcList(NpcIndex).Char.charindex, vbYellow)
+                Call WriteLocaleChatOverHead(UserIndex, MsgRequiredSkill, CStr(.RequiredSkill.SkillType), NpcList(NpcIndex).Char.charindex, vbYellow)
                 Exit Sub
             End If
         End If
@@ -459,6 +459,7 @@ Public Sub LoadQuests()
                 .RequiredProfession = 0
             End If
             .TalkTo = val(reader.GetValue("QUEST" & i, "TalkTo"))
+            .PosMap = val(reader.GetValue("QUEST" & i, "PosMap"))
             If .RequiredOBJs > 0 Then
                 ReDim .RequiredOBJ(1 To .RequiredOBJs)
                 For j = 1 To .RequiredOBJs

@@ -2349,6 +2349,7 @@ Public Type t_Quest
     PermittedFactions As Integer
     GlobalQuestIndex As Integer
     GlobalQuestThresholdNeeded As Long
+    PosMap As Integer
 End Type
 
 ' ******************* RETOS ************************
@@ -4106,6 +4107,7 @@ Public ULTIMAVERSION                          As String
 Public backup                                 As Boolean ' TODO: Se usa esta variable ?
 Public ListaRazas(1 To NUMRAZAS)              As String
 Public SkillsNames(1 To NUMSKILLS)            As String
+Public Const SKILL_UP_TEXT_PREFIX As String = "SKILLUP*"
 Public ListaClases(1 To NUMCLASES)            As String
 Public WeaponTypeNames(1 To eWeaponTypeCount) As String
 Public ListaAtributos(1 To NUMATRIBUTOS)      As String
