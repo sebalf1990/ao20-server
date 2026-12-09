@@ -3911,8 +3911,12 @@ Private Function GetMeditationFX(ByVal UserIndex As Integer) As Integer
             objIndex = .invent.Object(inventorySlot).objIndex
             If objIndex > 0 Then
                 If ObjData(objIndex).OBJType = otDonator And ObjData(objIndex).Subtipo = 4 And .invent.Object(inventorySlot).Equipped Then
-                    GetMeditationFX = ObjData(objIndex).HechizoIndex
-                    Exit Function
+                    ' AO20: sin HechizoIndex se usa el efecto por nivel, como el HandleMeditate anterior.
+                    If ObjData(objIndex).HechizoIndex > 0 Then
+                        GetMeditationFX = ObjData(objIndex).HechizoIndex
+                        Exit Function
+                    End If
+                    Exit For
                 End If
             End If
         Next inventorySlot

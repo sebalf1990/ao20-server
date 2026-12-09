@@ -423,6 +423,10 @@ Private Sub ProcessAutoCombatTick(ByVal UserIndex As Integer)
             Exit Sub
         End If
 
+        ' AO20: como el ataque manual (HandleWorkLeftClick / IsStun, Descansar): aturdido o descansando, espera.
+        If UserMod.IsStun(UserList(UserIndex).flags, UserList(UserIndex).Counters) Then Exit Sub
+        If UserList(UserIndex).flags.Descansar Then Exit Sub
+
         Select Case .actionType
             Case e_AutoCombatActionType.e_AutoCombatActionMelee
                 Call ProcessAutoMelee(UserIndex, npcIndex)
@@ -458,12 +462,22 @@ End Function
 Private Sub ProcessAutoSpell(ByVal UserIndex As Integer, ByVal npcIndex As Integer)
     On Error GoTo ProcessAutoSpell_Err
 
-    Dim castSpellSlot  As Byte
-    Dim castSpellIndex As Integer
+    Dim castSpellSlot      As Byte
+    Dim castSpellIndex     As Integer
+    Dim previousSpell      As Integer
+    Dim previousTargetNpc  As t_NpcReference
+    Dim previousTargetUser As t_UserReference
+    Dim stateSwapped       As Boolean
 
     With UserList(UserIndex)
         castSpellSlot = .AutoCombat.spellSlot
         castSpellIndex = .AutoCombat.SpellIndex
+
+        ' AO20: captura sin slot o hechizo valido: se apaga en vez de tirar error 9 en cada tick.
+        If castSpellSlot < LBound(.Stats.UserHechizos) Or castSpellSlot > UBound(.Stats.UserHechizos) Or castSpellIndex <= 0 Then
+            Call StopAutoCombat(UserIndex, e_AutoCombatStopReason.e_AutoCombatStopByUser)
+            Exit Sub
+        End If
 
         ' El hechizo del slot cambio o fue reordenado.
         If .Stats.UserHechizos(castSpellSlot) <> castSpellIndex Then
@@ -490,13 +504,10 @@ Private Sub ProcessAutoSpell(ByVal UserIndex As Integer, ByVal npcIndex As Integ
         If Not IntervaloPermiteLanzarSpell(UserIndex) Then Exit Sub
 
         ' Mismo patron que ExecuteHooTargetedSpellCast: fijar objetivo, lanzar y restaurar.
-        Dim previousSpell      As Integer
-        Dim previousTargetNpc  As t_NpcReference
-        Dim previousTargetUser As t_UserReference
-
         previousSpell = .flags.Hechizo
         previousTargetNpc = .flags.TargetNPC
         previousTargetUser = .flags.targetUser
+        stateSwapped = True
 
         .flags.Hechizo = castSpellSlot
         Call ClearUserRef(.flags.targetUser)
@@ -510,12 +521,22 @@ Private Sub ProcessAutoSpell(ByVal UserIndex As Integer, ByVal npcIndex As Integ
         Call ClearUserRef(.flags.targetUser)
         If IsValidNpcRef(previousTargetNpc) Then Call SetNpcRef(.flags.TargetNPC, previousTargetNpc.ArrayIndex)
         If IsValidUserRef(previousTargetUser) Then Call SetUserRef(.flags.targetUser, previousTargetUser.ArrayIndex)
+        stateSwapped = False
     End With
 
     Exit Sub
 
 ProcessAutoSpell_Err:
     Call TraceError(Err.Number, Err.Description, "modAutoCombat.ProcessAutoSpell", Erl)
+    ' AO20: si LanzarHechizo fallo a mitad, devolver el hechizo y los objetivos que tenia el jugador.
+    If stateSwapped Then
+        On Error Resume Next
+        UserList(UserIndex).flags.Hechizo = previousSpell
+        Call ClearNpcRef(UserList(UserIndex).flags.TargetNPC)
+        Call ClearUserRef(UserList(UserIndex).flags.targetUser)
+        If IsValidNpcRef(previousTargetNpc) Then Call SetNpcRef(UserList(UserIndex).flags.TargetNPC, previousTargetNpc.ArrayIndex)
+        If IsValidUserRef(previousTargetUser) Then Call SetUserRef(UserList(UserIndex).flags.targetUser, previousTargetUser.ArrayIndex)
+    End If
 End Sub
 
 Public Sub OnUserMeditationStarted(ByVal UserIndex As Integer)
