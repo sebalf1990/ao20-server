@@ -6784,7 +6784,7 @@ End Sub
 Private Sub HandleQuitDuel(ByVal UserIndex As Integer)
     With UserList(UserIndex)
         If .flags.EnReto Then
-            Call AbandonarReto(UserIndex)
+            Call AbandonarReto(UserIndex, False)
         End If
     End With
 End Sub
