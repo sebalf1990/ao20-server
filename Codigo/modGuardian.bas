@@ -40,7 +40,9 @@ Attribute VB_Name = "modGuardian"
 ' Archivo ausente o sin la clave del kid = ese kid se rechaza (todo heartbeat invalido) y el server sigue andando.
 '
 ' Frescura (interpretacion de 6.3): `ms` es el reloj monotonico del guardian desde su HELLO. Para una generacion
-' ya conocida: |ms - (ms_del_primer_hb_de_g + tiempo_desde_ese_hb)| <= GuardianFrescuraMs. Para el primer hb de una
+' ya conocida: |ms - (ms_del_ultimo_hb_valido_de_g + tiempo_desde_ese_hb)| <= GuardianFrescuraMs. El ancla se mueve
+' con cada hb valido (2026-12-08): el reloj del guardian y el tick del server derivan ~2 % en la VM y, anclado al primer
+' hb, el desvio se acumulaba y a los ~40 min todo hb salia guardian_desfase. Un hb rechazado no mueve el ancla. Para el primer hb de una
 ' generacion no hay ancla propia: solo se exige que el HELLO no sea anterior al desafio, o sea ms <= tiempo desde el
 ' desafio + GuardianFrescuraMs (el HELLO puede llegar tarde: pipe que reintenta cada 30 s, asi que no hay cota inferior).
 ' Todo falla abierto: un error en una entrada se registra con TraceError y el juego sigue igual.
@@ -739,6 +741,8 @@ Private Sub ValidarLinea(ByVal UserIndex As Integer, ByVal linea As String, ByVa
     ' Valido.
     With m_U(UserIndex)
         .Gen(gi).UltimoCtr = ctr
+        .Gen(gi).AnclaTick = TickNoCero(nowRaw)
+        .Gen(gi).AnclaMs = ms
         .UltimoOkTick = TickNoCero(nowRaw)
         .AusenteUltTick = 0
         If .HbValidos < CONTADOR_TOPE Then .HbValidos = .HbValidos + 1
