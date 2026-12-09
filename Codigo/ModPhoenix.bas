@@ -33,6 +33,7 @@ Private m_PhoenixPoolLoaded                 As Boolean
 Private m_PhoenixNpcIndex                   As Integer
 Private m_PhoenixDelayStartTick             As Long
 Private m_PhoenixNextSpawnDelayMs           As Long
+Private m_PhoenixSpawnFailLogged            As Boolean
 
 Public Sub MaybeSpawnFenix()
     On Error GoTo MaybeSpawnFenix_Err
@@ -58,10 +59,15 @@ Public Sub MaybeSpawnFenix()
         NpcList(spawnedNpcIndex).flags.Respawn = 1
         NpcList(spawnedNpcIndex).Contadores.IntervaloRespawn = 0
         m_PhoenixNpcIndex = spawnedNpcIndex
+        m_PhoenixSpawnFailLogged = False
         Call modSendData.SendData(ToAll, 0, PrepareMessageLocaleMsg(PHOENIX_BROADCAST_MSG_ID, vbNullString, e_TextChannel.TEXTCHANNEL_FACTION, e_FontTypeNames.FONTTYPE_CITIZEN))
         Call modSendData.SendData(ToAll, 0, PrepareMessagePlayWave(e_SoundEffects.PhoenixRebirth, NO_3D_SOUND, NO_3D_SOUND, False, 0))
     Else
-        Call LogError("ModPhoenix: no se pudo spawnear el fenix en el mapa " & PhoenixSpawnPosition.Map)
+        ' Un solo log por ciclo de reintentos (se reintenta cada minuto hasta que haya lugar)
+        If Not m_PhoenixSpawnFailLogged Then
+            Call LogError("ModPhoenix: no se pudo spawnear el fenix en el mapa " & PhoenixSpawnPosition.Map)
+            m_PhoenixSpawnFailLogged = True
+        End If
         m_PhoenixDelayStartTick = nowRaw
         m_PhoenixNextSpawnDelayMs = PHOENIX_SPAWN_RETRY_MS
     End If
@@ -75,6 +81,7 @@ Public Sub LoadPhoenixModule()
     On Error GoTo LoadPhoenixModule_Err
     m_PhoenixPoolLoaded = False
     m_PhoenixNpcIndex = 0
+    m_PhoenixSpawnFailLogged = False
     Call ScheduleNextPhoenixSpawn
     If Not FileExist(DatPath & "PhoenixMapPool.dat", vbArchive) Then
         Debug.Assert False

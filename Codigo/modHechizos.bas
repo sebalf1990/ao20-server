@@ -2857,7 +2857,7 @@ Sub HechizoPropNPC(ByVal hIndex As Integer, ByVal NpcIndex As Integer, ByVal Use
     'Salud
     If IsSet(Hechizos(hIndex).Effects, e_SpellEffects.eDoHeal) Then
         If NpcList(npcIndex).npcType = e_NPCType.Comun And NpcList(npcIndex).Hostile = NPC_HOSTILE_FLAG And Not IsValidUserRef(NpcList(npcIndex).MaestroUser) Then
-            Call WriteLocaleMsg(UserIndex, MSG_CANNOT_HEAL_HOSTILE_NPC, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_New_Naranja)
+            If UserIndex > 0 Then Call WriteLocaleMsg(UserIndex, MSG_CANNOT_HEAL_HOSTILE_NPC, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_New_Naranja)
             b = False
             Exit Sub
         End If
@@ -4742,12 +4742,12 @@ AreaSpellTileDistance_Err:
     Call TraceError(Err.Number, Err.Description, "modHechizos.AreaSpellTileDistance", Erl)
 End Function
 
-Private Function ApplyAreaSpellFalloff(ByVal BaseAmount As Integer, ByVal TilesFromCenter As Integer) As Integer
+Private Function ApplyAreaSpellFalloff(ByVal BaseAmount As Long, ByVal TilesFromCenter As Integer) As Long
     On Error GoTo ApplyAreaSpellFalloff_Err
     Dim reductionPercent As Integer
     reductionPercent = TilesFromCenter * AREA_SPELL_FALLOFF_PER_TILE
     If reductionPercent > PERCENT_BASE Then reductionPercent = PERCENT_BASE
-    ApplyAreaSpellFalloff = BaseAmount - CInt(BaseAmount / PERCENT_BASE * reductionPercent)
+    ApplyAreaSpellFalloff = BaseAmount - CLng(BaseAmount / PERCENT_BASE * reductionPercent)
     Exit Function
 ApplyAreaSpellFalloff_Err:
     Call TraceError(Err.Number, Err.Description, "modHechizos.ApplyAreaSpellFalloff", Erl)
