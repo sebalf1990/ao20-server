@@ -1391,6 +1391,13 @@ Public Function CreatePublicEvent(ByRef LobbySettings As t_NewScenearioSettings,
         FailReason = "a public event is already active (type " & ActiveEventType() & ")."
         Exit Function
     End If
+    ' Merge oficial E5-7: el torneo clasico tambien es un evento publico (/PARTICIPAR sin sala va a el).
+    If Torneo.HayTorneoaActivo Then
+        Call LogError("CreatePublicEvent: the classic tournament is active, not creating a public event.")
+        Call SendData(SendTarget.ToAdmins, 0, PrepareMessageConsoleMsg("[Eventos] Hay un torneo clasico en curso: cancelalo antes de abrir un evento.", e_TextChannel.TEXTCHANNEL_SERVER_STAFF, e_FontTypeNames.FONTTYPE_INFO))
+        FailReason = "the classic tournament is active."
+        Exit Function
+    End If
     GlobalLobbyIndex = GetAvailableLobby()
     ' Plan 05.002 wave 8: this exit was SILENT on both paths (scheduler and GM). The pool ran
     ' out and nobody knew. LogError (not LogInfoServidor) so it reaches the in-game buffer.

@@ -741,6 +741,11 @@ Dim poisonRestored              As Boolean
                 Call WarpToLegalPos(UserIndex, Cities(HomeCityId).Map, Cities(HomeCityId).x, Cities(HomeCityId).y, True)
             End If
         End If
+        ' Merge oficial E5-7: el campo de torneo no tiene salidas. Quien se desconecto adentro (o el server se
+        ' reinicio) ya no es participante: vuelve a su ciudad.
+        If Not EsGM(UserIndex) And Not .flags.EnTorneo And IsTournamentMapOnLogin(.pos.Map) Then
+            Call WarpToLegalPos(UserIndex, Cities(HomeCityId).Map, Cities(HomeCityId).x, Cities(HomeCityId).y, True)
+        End If
         .flags.UserLogged = True
         If .flags.Privilegios And (e_PlayerType.SemiDios Or e_PlayerType.Dios Or e_PlayerType.Admin) Then
             .flags.AdminInvisible = 1

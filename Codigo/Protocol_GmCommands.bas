@@ -3792,11 +3792,11 @@ Public Sub HandleCrearTorneo(ByVal UserIndex As Integer)
         Dim cupos       As Byte
         Dim costo       As Long
         Dim mago        As Byte
-        Dim clerico     As Byte
+        Dim clerigo     As Byte
         Dim guerrero    As Byte
         Dim asesino     As Byte
         Dim bardo       As Byte
-        Dim druido      As Byte
+        Dim druida      As Byte
         Dim Paladin     As Byte
         Dim cazador     As Byte
         Dim Trabajador  As Byte
@@ -3813,11 +3813,11 @@ Public Sub HandleCrearTorneo(ByVal UserIndex As Integer)
         cupos = reader.ReadInt8
         costo = reader.ReadInt32
         mago = reader.ReadInt8
-        clerico = reader.ReadInt8
+        clerigo = reader.ReadInt8
         guerrero = reader.ReadInt8
         asesino = reader.ReadInt8
         bardo = reader.ReadInt8
-        druido = reader.ReadInt8
+        druida = reader.ReadInt8
         Paladin = reader.ReadInt8
         cazador = reader.ReadInt8
         Trabajador = reader.ReadInt8
@@ -3829,12 +3829,22 @@ Public Sub HandleCrearTorneo(ByVal UserIndex As Integer)
         y = reader.ReadInt8
         nombre = reader.ReadString8
         reglas = reader.ReadString8
-        ' TORNEO LEGACY ENTERRADO (2026-08-05): el payload se consume igual para
-        ' no desincronizar el stream, pero no se crea nada. Ver ModTorneos.bas.
-        Call WriteConsoleMsg(UserIndex, "El sistema de torneos legacy fue retirado: nunca fue inscribible (/PARTICIPAR va al lobby). Usa el sistema de eventos/lobby.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-        Call LogGM(GetUserRealName(UserIndex), "Intento usar el torneo legacy (crear) - sistema retirado")
-        Exit Sub
         If EsGM(UserIndex) And ((.flags.Privilegios And e_PlayerType.Consejero) = 0) Then
+            ' Merge oficial E5-7: interruptor del torneo clasico (sin la clave = apagado).
+            If Not IsFeatureEnabled("torneo_clasico") Then
+                Call WriteConsoleMsg(UserIndex, "El torneo clasico esta desactivado (toggle torneo_clasico).", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+                Exit Sub
+            End If
+            ' Un solo evento publico a la vez: ni otro torneo ni un evento del lobby (/PARTICIPAR va a uno solo).
+            If Torneo.HayTorneoaActivo Or IsEventActive() Then
+                Call WriteLocaleMsg(UserIndex, MSG_EVENT_ALREADY_ACTIVE_CANCEL_FIRST, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+                Exit Sub
+            End If
+            If cupos = 0 Or costo < 0 Then Exit Sub
+            If Not MapaValido(Mapa) Then
+                Call WriteConsoleMsg(UserIndex, "Mapa invalido para el torneo.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+                Exit Sub
+            End If
             If IsFeatureEnabled("professions_learnable") And Trabajador > 0 Then
                 Call WriteConsoleMsg(UserIndex, "No se puede crear un torneo de Trabajador con profesiones aprendibles activas.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
                 Exit Sub
@@ -3844,11 +3854,11 @@ Public Sub HandleCrearTorneo(ByVal UserIndex As Integer)
             Torneo.cupos = cupos
             Torneo.costo = costo
             Torneo.mago = mago
-            Torneo.clerico = clerico
+            Torneo.clerigo = clerigo
             Torneo.guerrero = guerrero
             Torneo.asesino = asesino
             Torneo.bardo = bardo
-            Torneo.druido = druido
+            Torneo.druida = druida
             Torneo.Paladin = Paladin
             Torneo.cazador = cazador
             Torneo.Trabajador = Trabajador
@@ -3861,6 +3871,7 @@ Public Sub HandleCrearTorneo(ByVal UserIndex As Integer)
             Torneo.nombre = nombre
             Torneo.reglas = reglas
             Call IniciarTorneo
+            Call LogGM(GetUserRealName(UserIndex), "Creo torneo clasico '" & nombre & "': cupos " & cupos & ", costo " & costo & ", niveles " & NivelMinimo & "-" & NivelMaximo & ", mapa " & Mapa & " (" & x & "," & y & ")")
         End If
     End With
     Exit Sub
@@ -3868,26 +3879,17 @@ ErrHandler:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleCrearTorneo", Erl)
 End Sub
 
-Public Sub HandleComenzarTorneo(ByVal UserIndex As Integer)
-    ' TORNEO LEGACY ENTERRADO (2026-08-05). Ver ModTorneos.bas.
-    On Error GoTo ErrHandler
-    With UserList(UserIndex)
-        Call WriteConsoleMsg(UserIndex, "El sistema de torneos legacy fue retirado. Usa el sistema de eventos/lobby.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-    End With
-    Exit Sub
-ErrHandler:
-    Call TraceError(Err.Number, Err.Description, "Protocol.HandleComenzarTorneo", Erl)
-End Sub
-
 Public Sub HandleCancelarTorneo(ByVal UserIndex As Integer)
-    ' TORNEO LEGACY ENTERRADO (2026-08-05). Ver ModTorneos.bas.
     On Error GoTo ErrHandler
-    With UserList(UserIndex)
-        Call WriteConsoleMsg(UserIndex, "El sistema de torneos legacy fue retirado. Para cancelar un evento usa /CANCELAREVENTO.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
-    End With
+    If Not CanManageTournament(UserIndex) Then Exit Sub
+    If Not Torneo.HayTorneoaActivo Then
+        Call WriteLocaleMsg(UserIndex, MSG_NO_HAY_NINGUN_EVENTO_ACTIVO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+        Exit Sub
+    End If
+    Call ResetearTorneo
     Exit Sub
 ErrHandler:
-    Call TraceError(Err.Number, Err.Description, "Protocol.HandleComenzarTorneo", Erl)
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleCancelarTorneo", Erl)
 End Sub
 
 Public Sub HandleBusquedaTesoro(ByVal UserIndex As Integer)
