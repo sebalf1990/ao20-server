@@ -2331,7 +2331,9 @@ Public Sub HandleRainToggle(ByVal UserIndex As Integer)
             Exit Sub
         End If
         Call LogGM(GetUserRealName(UserIndex), "/LLUVIA")
-        Call ToggleMapWeather(.pos.Map, 0)
+        If Not ToggleMapWeather(.pos.Map, 0) Then
+            Call WriteConsoleMsg(UserIndex, "No hay clima para cambiar en este mapa: sin LLUVIA ni NIEVE ni vecinos con clima, o ya hay 3 zonas activas.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+        End If
     End With
     Exit Sub
 HandleRainToggle_Err:
@@ -3549,7 +3551,9 @@ Public Sub HandleNieveToggle(ByVal UserIndex As Integer)
             Exit Sub
         End If
         Call LogGM(GetUserRealName(UserIndex), "/NIEVE")
-        Call ToggleMapWeather(.pos.Map, 0)
+        If Not ToggleMapWeather(.pos.Map, 0) Then
+            Call WriteConsoleMsg(UserIndex, "No hay clima para cambiar en este mapa: sin LLUVIA ni NIEVE ni vecinos con clima, o ya hay 3 zonas activas.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+        End If
     End With
     Exit Sub
 HandleNieveToggle_Err:
@@ -3566,7 +3570,9 @@ Public Sub HandleNieblaToggle(ByVal UserIndex As Integer)
             Exit Sub
         End If
         Call LogGM(GetUserRealName(UserIndex), "/NIEBLA")
-        Call ToggleMapWeather(.pos.Map, WEATHER_CLOUD_LEAD_MINUTES)
+        If Not ToggleMapWeather(.pos.Map, WEATHER_CLOUD_LEAD_MINUTES) Then
+            Call WriteConsoleMsg(UserIndex, "No hay clima para cambiar en este mapa: sin LLUVIA ni NIEVE ni vecinos con clima, o ya hay 3 zonas activas.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+        End If
     End With
     Exit Sub
 HandleNieblaToggle_Err:

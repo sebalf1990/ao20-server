@@ -361,11 +361,13 @@ ProcessWeatherThunder_Err:
     Call TraceError(Err.Number, Err.Description, "ModClimas.ProcessWeatherThunder", Erl)
 End Sub
 
-Public Sub ToggleMapWeather(ByVal mapIndex As Integer, ByVal cloudMinutes As Integer)
+' True si corto o arranco una zona; False si no hubo nada que hacer (mapa sin LLUVIA/NIEVE ni vecinos con
+' clima, mapa fuera de rango o ya hay WEATHER_MAX_ACTIVE_ZONES zonas activas).
+Public Function ToggleMapWeather(ByVal mapIndex As Integer, ByVal cloudMinutes As Integer) As Boolean
     On Error GoTo ToggleMapWeather_Err
     Dim zoneSlot  As Integer
     Dim endedZone As Boolean
-    If Not IsWeatherMapIndex(mapIndex) Then Exit Sub
+    If Not IsWeatherMapIndex(mapIndex) Then Exit Function
     For zoneSlot = 1 To WEATHER_MAX_ACTIVE_ZONES
         If m_Zones(zoneSlot).Active Then
             If ZoneContainsMap(zoneSlot, mapIndex) Then
@@ -375,13 +377,16 @@ Public Sub ToggleMapWeather(ByVal mapIndex As Integer, ByVal cloudMinutes As Int
             End If
         End If
     Next zoneSlot
-    If endedZone Then Exit Sub
+    If endedZone Then
+        ToggleMapWeather = True
+        Exit Function
+    End If
     ' cloudMinutes = 0: el GM fuerza la lluvia al instante
-    Call StartWeatherZone(mapIndex, cloudMinutes)
-    Exit Sub
+    ToggleMapWeather = StartWeatherZone(mapIndex, cloudMinutes)
+    Exit Function
 ToggleMapWeather_Err:
     Call TraceError(Err.Number, Err.Description, "ModClimas.ToggleMapWeather", Erl)
-End Sub
+End Function
 
 Public Sub ResetMeteo(ByVal NotifyClients As Boolean)
     On Error GoTo ResetMeteo_Err

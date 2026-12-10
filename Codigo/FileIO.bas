@@ -1932,6 +1932,7 @@ Sub CargarBackUp()
     Next Map
     'Call generateMatrix(MATRIX_INITIAL_MAP)
     frmCargando.ToMapLbl.Visible = False
+    Call BuildWeatherNeighbors(NumMaps)
     Exit Sub
 CargarBackUp_Err:
     Call TraceError(Err.Number, Err.Description, "ES.CargarBackUp", Erl)
