@@ -10,6 +10,8 @@ Private Const UNDERWORLD_PORTAL_OBJ_IDX As Integer = 6357
 Private Const UNDERWORLD_CENTER_MAP_NUMBER As Integer = 127
 Private Const UNDERWORLD_MS_PER_MINUTE As Long = 60000
 Private Const UNDERWORLD_PORTAL_EXIT_OFFSET_Y As Integer = 4
+' Tope de cada ventana: minutos * 60000 tiene que entrar en un Long (7 dias = 604.800.000 ms)
+Private Const UNDERWORLD_MAX_PHASE_MINUTES As Long = 10080
 ' Estado del ciclo
 Private m_IsUnderworldOpen   As Boolean
 Private m_PhaseStartTick     As Long
@@ -296,5 +298,5 @@ LoadUnderworldModule_Err:
 End Sub
 
 Private Function IsValidMinutesRange(ByVal MinMinutes As Long, ByVal MaxMinutes As Long) As Boolean
-    IsValidMinutesRange = (MinMinutes > 0 And MinMinutes <= MaxMinutes)
+    IsValidMinutesRange = (MinMinutes > 0 And MinMinutes <= MaxMinutes And MaxMinutes <= UNDERWORLD_MAX_PHASE_MINUTES)
 End Function
