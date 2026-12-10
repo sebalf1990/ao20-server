@@ -405,6 +405,7 @@ Sub ResetNpcMainInfo(ByVal NpcIndex As Integer)
         Call ClearNpcRef(.TargetNPC)
         .TipoItems = 0
         .Veneno = 0
+        .AtaqueCola = 0
         .Desc = vbNullString
         .NumDropQuest = 0
         If IsValidUserRef(.MaestroUser) Then Call QuitarMascota(.MaestroUser.ArrayIndex, NpcIndex)

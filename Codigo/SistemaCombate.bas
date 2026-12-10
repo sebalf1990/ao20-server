@@ -860,6 +860,8 @@ Private Function CanTailSweepHitUser(ByVal UserIndex As Integer) As Boolean
     With UserList(UserIndex)
         If .flags.AdminInvisible = 1 Then Exit Function
         If .flags.Muerto = 1 Then Exit Function
+        If .flags.Inmunidad = 1 Then Exit Function
+        If .flags.EnConsulta Then Exit Function
         If (Not .flags.Privilegios And e_PlayerType.User) <> 0 And Not .flags.AdminPerseguible Then Exit Function
     End With
 
@@ -2911,6 +2913,8 @@ Public Function ThrowArrowToTile(ByVal UserIndex As Integer, ByRef TargetPos As 
     On Error GoTo ThrowArrowToTile_Err
     ThrowArrowToTile = False
     If MapData(TargetPos.x, TargetPos.y, TargetPos.Map).UserIndex > 0 Then
+        ' Flecha SoloNPC (obj.dat): un jugador en el tile no es blanco del multidisparo (sin aviso, son varias flechas)
+        If IsNpcOnlyAmmoEquipped(UserIndex) Then Exit Function
         If UserMod.CanAttackUser(UserIndex, UserList(UserIndex).VersionId, MapData(TargetPos.x, TargetPos.y, TargetPos.Map).UserIndex, UserList(MapData(TargetPos.x, _
                 TargetPos.y, TargetPos.Map).UserIndex).VersionId) = eCanAttack Then
             Call ThrowProjectileToTarget(UserIndex, MapData(TargetPos.x, TargetPos.y, TargetPos.Map).UserIndex, eUser)
@@ -2977,6 +2981,8 @@ Public Sub ThrowProjectileToTarget(ByVal UserIndex As Integer, ByVal TargetIndex
             Dim envie     As Boolean
             Dim Particula As Integer
             Dim Tiempo    As Long
+            ' Red de seguridad: una flecha SoloNPC nunca le pega a un jugador por este camino
+            If IsNpcOnlyAmmoEquipped(UserIndex) Then Exit Sub
             ' Porque no es HandleAttack ???
             Call UsuarioAtacaUsuario(UserIndex, TargetIndex, Ranged)
             Dim FX As Integer
