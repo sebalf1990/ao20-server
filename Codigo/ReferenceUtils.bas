@@ -172,14 +172,20 @@ Public Function RefDoDamageToTarget(ByRef SourceRef As t_AnyReference, _
                                      ByVal Damage As Long, _
                                     ByVal DamageType As e_DamageSourceType, _
                                     ByVal ObjIndex As Integer) As e_DamageResult
+    On Error GoTo RefDoDamageToTarget_Err
     If Not IsValidRef(SourceRef) Then
         Exit Function
     End If
     If SourceRef.RefType = eNpc Then
         RefDoDamageToTarget = NpcDoDamageToTarget(SourceRef.ArrayIndex, TargetRef, Damage, DamageType, ObjIndex)
     ElseIf SourceRef.RefType = eUser Then
+        ' The pet owner is warned (Msg2307) inside UserDamageToNpc, which DoDamageToTarget calls for an NPC
+        ' target: warning here too sent the message twice per hit.
         RefDoDamageToTarget = DoDamageToTarget(SourceRef.ArrayIndex, TargetRef, Damage, DamageType, ObjIndex)
     End If
+    Exit Function
+RefDoDamageToTarget_Err:
+    Call TraceError(Err.Number, Err.Description, "RefDoDamageToTarget", Erl)
 End Function
 
 Public Function AddShieldToReference(ByRef SourceRef As t_AnyReference, ByVal ShieldSize As Long)
