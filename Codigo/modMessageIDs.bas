@@ -1645,3 +1645,5 @@ Public Const MSG_AUTOCOMBAT_CANT_MEDITATE As Integer = 2306
 Public Const MSG_UNDERWORLD_CLOSING_SOON As Integer = 2235
 Public Const MSG_UNDERWORLD_CLOSED As Integer = 2309
 Public Const MSG_UNDERWORLD_OPENING_SOON As Integer = 2310
+' Chat global: palabras prohibidas (merge oficial E5-4, 6e4c3a5a)
+Public Const MSG_GLOBAL_MENSAJE_PALABRAS_PROHIBIDAS As Integer = 2308
