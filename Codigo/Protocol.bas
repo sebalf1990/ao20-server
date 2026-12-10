@@ -7170,7 +7170,7 @@ End Sub
 
 Private Sub HandleComenzarTorneo(ByVal UserIndex As Integer)
     On Error GoTo ErrHandler
-    If Not EsGM(UserIndex) Then Exit Sub
+    If Not CanManageTournament(UserIndex) Then Exit Sub
     If (Not Torneo.HayTorneoaActivo) Or Torneo.participantes = 0 Then
         Call WriteLocaleMsg(UserIndex, MSG_NO_HAY_NINGUN_EVENTO_ACTIVO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
         Exit Sub

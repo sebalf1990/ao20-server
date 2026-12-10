@@ -71,6 +71,34 @@ End Type
 Public Torneo        As t_Torneo
 Public MensajeTorneo As String
 Private Const LIST_SEPARATOR As String = ", "
+' Campos de Torneo (NameMapa.dat): sin salidas; quien loguea ahi fuera de un torneo en curso vuelve a su ciudad.
+Public Const TOURNAMENT_ARENA_MAP_1 As Integer = 272
+Public Const TOURNAMENT_ARENA_MAP_2 As Integer = 273
+
+' Lo mismo que exige HandleCrearTorneo: GM sin el bit de Consejero.
+Public Function CanManageTournament(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo CanManageTournament_Err
+    If Not EsGM(UserIndex) Then Exit Function
+    If (UserList(UserIndex).flags.Privilegios And e_PlayerType.Consejero) <> 0 Then Exit Function
+    CanManageTournament = True
+    Exit Function
+CanManageTournament_Err:
+    Call TraceError(Err.Number, Err.Description, "ModTorneos.CanManageTournament", Erl)
+End Function
+
+' Login: el mapa es un campo de torneo, o el mapa de un torneo en curso. Al loguear nadie es participante
+' (la desconexion libera el cupo y EnTorneo arranca en False), asi que no queda nadie trabado adentro.
+Public Function IsTournamentMapOnLogin(ByVal Map As Integer) As Boolean
+    On Error GoTo IsTournamentMapOnLogin_Err
+    If Map = TOURNAMENT_ARENA_MAP_1 Or Map = TOURNAMENT_ARENA_MAP_2 Then
+        IsTournamentMapOnLogin = True
+    ElseIf Torneo.HayTorneoaActivo And Torneo.IsStarted Then
+        IsTournamentMapOnLogin = (Map = Torneo.Mapa)
+    End If
+    Exit Function
+IsTournamentMapOnLogin_Err:
+    Call TraceError(Err.Number, Err.Description, "ModTorneos.IsTournamentMapOnLogin", Erl)
+End Function
 
 Public Sub IniciarTorneo()
     On Error GoTo IniciarTorneo_Err
@@ -293,7 +321,12 @@ Public Sub ComenzarTorneoOk()
             End If
         End If
     Next slotIndex
-    If Len(nombres) = 0 Then Exit Sub
+    If Len(nombres) = 0 Then
+        ' Nadie pudo entrar: un torneo comenzado y vacio bloquearia el lobby hasta que un GM lo cancele.
+        Call SendData(SendTarget.ToAdmins, 0, PrepareMessageConsoleMsg("[Torneo] Ningun inscripto pudo entrar al torneo: se cancela.", e_TextChannel.TEXTCHANNEL_SERVER_STAFF, e_FontTypeNames.FONTTYPE_INFO))
+        Call ResetearTorneo
+        Exit Sub
+    End If
     nombres = Left$(nombres, Len(nombres) - Len(LIST_SEPARATOR))
     Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EVENTO_ELEGIDOS_PARTICIPAR_DAMOS_INICIO_EVENTO, nombres, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)) 'Msg1676=Evento> Los elegidos para participar son: ¬1 damos inicio al evento.
     Exit Sub
