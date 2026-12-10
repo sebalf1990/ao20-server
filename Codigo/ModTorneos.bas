@@ -324,6 +324,8 @@ Public Sub ComenzarTorneoOk()
     If Len(nombres) = 0 Then
         ' Nadie pudo entrar: un torneo comenzado y vacio bloquearia el lobby hasta que un GM lo cancele.
         Call SendData(SendTarget.ToAdmins, 0, PrepareMessageConsoleMsg("[Torneo] Ningun inscripto pudo entrar al torneo: se cancela.", e_TextChannel.TEXTCHANNEL_SERVER_STAFF, e_FontTypeNames.FONTTYPE_INFO))
+        ' Nunca comenzo de verdad: se cancela (aviso Msg229), no se "finaliza".
+        Torneo.IsStarted = False
         Call ResetearTorneo
         Exit Sub
     End If
@@ -394,14 +396,20 @@ Public Sub ResetearTorneo()
     On Error GoTo ResetearTorneo_Err
     Dim i                As Long
     Dim participantIndex As Integer
+    Dim wasStarted       As Boolean
     If Not Torneo.HayTorneoaActivo Then Exit Sub
+    ' Decision del dueno 2026-12-10 ("ok"): un torneo YA comenzado se da por finalizado, sin devolver la cuota
+    ' y con el aviso "Evento finalizado". Antes de comenzar se cancela: devuelve la cuota y avisa Msg229.
+    wasStarted = Torneo.IsStarted
     For i = 1 To Torneo.cupos
         participantIndex = Torneo.IndexParticipantes(i)
         If participantIndex > 0 Then
             UserList(participantIndex).flags.EnTorneo = False
-            UserList(participantIndex).Stats.GLD = UserList(participantIndex).Stats.GLD + Torneo.costo
-            Call WriteUpdateGold(participantIndex)
-            If Torneo.IsStarted And UserList(participantIndex).pos.Map = Torneo.Mapa Then
+            If Not wasStarted Then
+                UserList(participantIndex).Stats.GLD = UserList(participantIndex).Stats.GLD + Torneo.costo
+                Call WriteUpdateGold(participantIndex)
+            End If
+            If wasStarted And UserList(participantIndex).pos.Map = Torneo.Mapa Then
                 Call SendParticipantHome(participantIndex)
             End If
         End If
@@ -432,7 +440,11 @@ Public Sub ResetearTorneo()
     Torneo.reglas = vbNullString
     Torneo.participantes = 0
     ReDim Torneo.IndexParticipantes(1 To 1)
-    Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_TOURNAMENT_CANCELLED_BY_ADMIN, vbNullString, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+    If wasStarted Then
+        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EVENTOS_EVENTO_FINALIZADO_1677, vbNullString, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)) 'Msg1677=Eventos> Evento Finalizado.
+    Else
+        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_TOURNAMENT_CANCELLED_BY_ADMIN, vbNullString, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+    End If
     Exit Sub
 ResetearTorneo_Err:
     Call TraceError(Err.Number, Err.Description, "ModTorneos.ResetearTorneo", Erl)
