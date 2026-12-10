@@ -584,7 +584,15 @@ End Function
 
 Private Function NpcDamage(ByVal NpcIndex As Integer, ByVal UserIndex As Integer) As Long
     On Error GoTo NpcDamage_Err
-    NpcDamage = -1
+    NpcDamage = NpcDamageScaled(NpcIndex, UserIndex, DAMAGE_PERCENT_FULL)
+    Exit Function
+NpcDamage_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.NpcDamage", Erl)
+End Function
+
+Private Function NpcDamageScaled(ByVal NpcIndex As Integer, ByVal UserIndex As Integer, ByVal DamagePercent As Integer) As Long
+    On Error GoTo NpcDamageScaled_Err
+    NpcDamageScaled = -1
     ' Damage va As Long porque GetNpcDamage devuelve Long y ademas se lo multiplica por
     ' modificadores: con Integer, un NPC de golpe alto desbordaba, el error 6 se lo tragaba
     ' el handler y la funcion salia devolviendo -1, o sea el golpe se perdia en silencio.
@@ -639,6 +647,8 @@ Private Function NpcDamage(ByVal NpcIndex As Integer, ByVal UserIndex As Integer
     End If
     ' ===========================================
     
+    ' Coletazo: escala el golpe (Long, sin CInt). Al 100 % no toca el valor: los NPC sin AtaqueCola quedan igual.
+    If DamagePercent <> DAMAGE_PERCENT_FULL Then Damage = Damage * DamagePercent \ DAMAGE_PERCENT_FULL
     If Damage < 0 Then Damage = 0
     If UserList(UserIndex).ChatCombate = 1 Then
         Call WriteNPCHitUser(UserIndex, Lugar, Damage)
@@ -678,10 +688,10 @@ Private Function NpcDamage(ByVal NpcIndex As Integer, ByVal UserIndex As Integer
             Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessageMeditateToggle(UserList(UserIndex).Char.charindex, 0))
         End If
     End If
-    NpcDamage = Damage
+    NpcDamageScaled = Damage
     Exit Function
-NpcDamage_Err:
-    Call TraceError(Err.Number, Err.Description, "SistemaCombate.NpcDamage", Erl)
+NpcDamageScaled_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.NpcDamageScaled", Erl)
 End Function
 
 Public Function NpcDoDamageToUser(ByVal attackerIndex As Integer, _
@@ -755,6 +765,12 @@ Public Function NpcAtacaUser(ByVal NpcIndex As Integer, ByVal UserIndex As Integ
             Call SendData(SendTarget.ToNPCAliveArea, NpcIndex, PrepareMessageArmaMov(NpcList(NpcIndex).Char.charindex, 0))
         End If
     End If
+    ' Coletazo (AtaqueCola en NPCs.dat): solo si el NPC sigue vivo tras las espinas del golpe principal
+    If IsValidNpcRef(atacanteRef) Then
+        If NpcList(NpcIndex).AtaqueCola > 0 Then
+            Call NpcTailSweep(atacanteRef, UserIndex, Heading)
+        End If
+    End If
     '-----Tal vez suba los skills------
     Call SubirSkill(UserIndex, Tacticas)
     'Controla el nivel del usuario
@@ -762,6 +778,116 @@ Public Function NpcAtacaUser(ByVal NpcIndex As Integer, ByVal UserIndex As Integ
     Exit Function
 NpcAtacaUser_Err:
     Call TraceError(Err.Number, Err.Description & " Linea---> " & Erl, "SistemaCombate.NpcAtacaUser", Erl)
+End Function
+
+Private Sub NpcTailSweep(ByRef atacanteRef As t_NpcReference, ByVal TargetUserIndex As Integer, ByVal Heading As e_Heading)
+    On Error GoTo NpcTailSweep_Err
+
+    Dim directionX   As Integer
+    Dim directionY   As Integer
+    Dim originX      As Integer
+    Dim originY      As Integer
+    Dim MapIndex     As Integer
+    Dim TileDistance As Integer
+
+    Select Case Heading
+        Case e_Heading.NORTH
+            directionY = -1
+        Case e_Heading.SOUTH
+            directionY = 1
+        Case e_Heading.EAST
+            directionX = 1
+        Case e_Heading.WEST
+            directionX = -1
+        Case Else
+            Exit Sub
+    End Select
+
+    With UserList(TargetUserIndex).pos
+        MapIndex = .Map
+        originX = .x
+        originY = .y
+    End With
+
+    For TileDistance = 1 To TAIL_SWEEP_LENGTH
+        ' Las espinas de una victima pueden matar al NPC: no seguir con un slot liberado o reusado
+        If Not IsValidNpcRef(atacanteRef) Then Exit Sub
+        Call NpcTailSweepHitTile(atacanteRef, MapIndex, originX + directionX * TileDistance, originY + directionY * TileDistance, GetTailSweepDamagePercent(TileDistance))
+    Next TileDistance
+    Exit Sub
+
+NpcTailSweep_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.NpcTailSweep", Erl)
+End Sub
+
+Private Sub NpcTailSweepHitTile(ByRef atacanteRef As t_NpcReference, ByVal MapIndex As Integer, ByVal TileX As Integer, ByVal TileY As Integer, ByVal DamagePercent As Integer)
+    On Error GoTo NpcTailSweepHitTile_Err
+
+    Dim victimIndex As Integer
+    Dim NpcIndex    As Integer
+    NpcIndex = atacanteRef.ArrayIndex
+
+    If TileX < XMinMapSize Or TileX > XMaxMapSize Then Exit Sub
+    If TileY < YMinMapSize Or TileY > YMaxMapSize Then Exit Sub
+
+    victimIndex = MapData(TileX, TileY, MapIndex).UserIndex
+    If victimIndex <= 0 Then Exit Sub
+    If Not CanTailSweepHitUser(victimIndex) Then Exit Sub
+
+    UserList(victimIndex).Counters.EnCombate = IntervaloEnCombate
+    Call CancelExit(victimIndex)
+
+    If NpcImpacto(NpcIndex, victimIndex) Then
+        Call NpcDamageScaled(NpcIndex, victimIndex, DamagePercent)
+        If IsValidNpcRef(atacanteRef) Then
+            ' Mismo veneno que el golpe principal (NpcAtacaUser), incluido el sistema nuevo (TOGGLE26)
+            If NpcList(NpcIndex).Veneno > 0 Then
+                Call NpcEnvenenarUser(victimIndex, NpcList(NpcIndex).Veneno, NpcIndex)
+            ElseIf IsFeatureEnabled("new_poison_system") And LenB(NpcInfoCache(NpcList(NpcIndex).Numero).PerfilVenenoAplica) > 0 Then
+                Call NpcEnvenenarUser(victimIndex, 0, NpcIndex)
+            End If
+        End If
+    End If
+    Exit Sub
+
+NpcTailSweepHitTile_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.NpcTailSweepHitTile", Erl)
+End Sub
+
+Private Function CanTailSweepHitUser(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo CanTailSweepHitUser_Err
+
+    With UserList(UserIndex)
+        If .flags.AdminInvisible = 1 Then Exit Function
+        If .flags.Muerto = 1 Then Exit Function
+        If .flags.Inmunidad = 1 Then Exit Function
+        If .flags.EnConsulta Then Exit Function
+        If (Not .flags.Privilegios And e_PlayerType.User) <> 0 And Not .flags.AdminPerseguible Then Exit Function
+    End With
+
+    CanTailSweepHitUser = True
+    Exit Function
+
+CanTailSweepHitUser_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.CanTailSweepHitUser", Erl)
+End Function
+
+
+Private Function GetTailSweepDamagePercent(ByVal TileDistance As Integer) As Integer
+    On Error GoTo GetTailSweepDamagePercent_Err
+
+    Select Case TileDistance
+        Case 1
+            GetTailSweepDamagePercent = TAIL_SWEEP_FIRST_TILE_PERCENT
+        Case 2
+            GetTailSweepDamagePercent = TAIL_SWEEP_SECOND_TILE_PERCENT
+        Case Else
+            GetTailSweepDamagePercent = 0
+    End Select
+    Exit Function
+
+GetTailSweepDamagePercent_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.GetTailSweepDamagePercent", Erl)
 End Function
 
 Private Function NpcImpactoNpc(ByVal Atacante As Integer, ByVal Victima As Integer) As Boolean
@@ -2787,6 +2913,8 @@ Public Function ThrowArrowToTile(ByVal UserIndex As Integer, ByRef TargetPos As 
     On Error GoTo ThrowArrowToTile_Err
     ThrowArrowToTile = False
     If MapData(TargetPos.x, TargetPos.y, TargetPos.Map).UserIndex > 0 Then
+        ' Flecha SoloNPC (obj.dat): un jugador en el tile no es blanco del multidisparo (sin aviso, son varias flechas)
+        If IsNpcOnlyAmmoEquipped(UserIndex) Then Exit Function
         If UserMod.CanAttackUser(UserIndex, UserList(UserIndex).VersionId, MapData(TargetPos.x, TargetPos.y, TargetPos.Map).UserIndex, UserList(MapData(TargetPos.x, _
                 TargetPos.y, TargetPos.Map).UserIndex).VersionId) = eCanAttack Then
             Call ThrowProjectileToTarget(UserIndex, MapData(TargetPos.x, TargetPos.y, TargetPos.Map).UserIndex, eUser)
@@ -2853,6 +2981,8 @@ Public Sub ThrowProjectileToTarget(ByVal UserIndex As Integer, ByVal TargetIndex
             Dim envie     As Boolean
             Dim Particula As Integer
             Dim Tiempo    As Long
+            ' Red de seguridad: una flecha SoloNPC nunca le pega a un jugador por este camino
+            If IsNpcOnlyAmmoEquipped(UserIndex) Then Exit Sub
             ' Porque no es HandleAttack ???
             Call UsuarioAtacaUsuario(UserIndex, TargetIndex, Ranged)
             Dim FX As Integer
@@ -2914,11 +3044,28 @@ Public Function GetProjectileView(ByRef User As t_User) As Integer
     End With
 End Function
 
+Public Function IsNpcOnlyAmmoEquipped(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo IsNpcOnlyAmmoEquipped_Err
+
+    With UserList(UserIndex).invent
+        If .EquippedWeaponObjIndex < 1 Then Exit Function
+        If .EquippedMunitionObjIndex < 1 Then Exit Function
+        If ObjData(.EquippedWeaponObjIndex).Municion = 0 Then Exit Function
+
+        IsNpcOnlyAmmoEquipped = ObjData(.EquippedMunitionObjIndex).OnlyNpcs
+    End With
+    Exit Function
+
+IsNpcOnlyAmmoEquipped_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.IsNpcOnlyAmmoEquipped", Erl)
+End Function
+
 Public Sub ConsumeAmunition(ByVal UserIndex As Integer)
     With UserList(UserIndex).invent
         Dim AmunitionSlot As Integer
         AmunitionSlot = .EquippedMunitionSlot
         If AmunitionSlot > 0 Then
+            If IsInfiniteAmmo(.Object(AmunitionSlot).ObjIndex) Then Exit Sub
             Call QuitarUserInvItem(UserIndex, AmunitionSlot, 1, True, "stack_agotado", _
                 MSG_POISON_ARROW_STACK_SPENT)
             If .Object(AmunitionSlot).amount > 0 Then
@@ -2934,6 +3081,17 @@ Public Sub ConsumeAmunition(ByVal UserIndex As Integer)
         End If
     End With
 End Sub
+
+Public Function IsInfiniteAmmo(ByVal AmmoObjIndex As Integer) As Boolean
+    On Error GoTo IsInfiniteAmmo_Err
+
+    If AmmoObjIndex < LBound(ObjData) Or AmmoObjIndex > UBound(ObjData) Then Exit Function
+    IsInfiniteAmmo = ObjData(AmmoObjIndex).InfiniteAmmo
+    Exit Function
+
+IsInfiniteAmmo_Err:
+    Call TraceError(Err.Number, Err.Description, "SistemaCombate.IsInfiniteAmmo", Erl)
+End Function
 
 Public Sub CalculateElementalTagsModifiers(ByVal UserIndex As Integer, ByVal NpcIndex As Integer, ByRef DmgAcumulator As Long)
     Dim attackerElementMask As Long

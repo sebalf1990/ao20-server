@@ -3269,6 +3269,12 @@ Private Sub HandleWorkLeftClick(ByVal UserIndex As Integer)
                         Call WriteWorkRequestTarget(UserIndex, 0)
                         Exit Sub
                     End If
+                    'Ammo restricted to NPCs
+                    If IsNpcOnlyAmmoEquipped(UserIndex) Then
+                        Call WriteLocaleMsg(UserIndex, MSG_FLECHA_SOLO_NPCS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
+                        Call WriteWorkRequestTarget(UserIndex, 0)
+                        Exit Sub
+                    End If
                     'Attack!
                     If Not PuedeAtacar(UserIndex, tU) Then Exit Sub 'TODO: Por ahora pongo esto para solucionar lo anterior.
                     Dim backup    As Byte
@@ -3350,7 +3356,7 @@ Private Sub HandleWorkLeftClick(ByVal UserIndex As Integer)
                                 Call OnPoisonedAmmoSwing(UserIndex, .Object(DummyInt).ObjIndex)
                                 Call OnEnchantedAmmoSwing(UserIndex, .Object(DummyInt).ObjIndex)
                             End If
-                            If consumirMunicion And Not IsConsumableFreeZone(UserIndex) Then
+                            If consumirMunicion And Not IsConsumableFreeZone(UserIndex) And Not IsInfiniteAmmo(.Object(DummyInt).ObjIndex) Then
                                 Call QuitarUserInvItem(UserIndex, DummyInt, 1, True, "stack_agotado", _
                                     MSG_POISON_ARROW_STACK_SPENT)
                             End If
