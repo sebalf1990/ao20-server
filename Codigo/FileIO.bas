@@ -1932,6 +1932,7 @@ Sub CargarBackUp()
     Next Map
     'Call generateMatrix(MATRIX_INITIAL_MAP)
     frmCargando.ToMapLbl.Visible = False
+    Call BuildWeatherNeighbors(NumMaps)
     Exit Sub
 CargarBackUp_Err:
     Call TraceError(Err.Number, Err.Description, "ES.CargarBackUp", Erl)
@@ -1969,6 +1970,7 @@ Sub LoadMapData()
         DoEvents
     Next Map
     frmCargando.ToMapLbl.Visible = False
+    Call BuildWeatherNeighbors(NormalMapsCount)
     Call InstanceManager.InitializeInstanceHeap(InstanceMapCount, NormalMapsCount + 1)
     Exit Sub
 man:
@@ -2794,8 +2796,6 @@ Sub LoadIntervalos()
     IntervaloMagiaGolpe = val(Lector.GetValue("INTERVALOS", "IntervaloMagiaGolpe"))
     IntervaloGolpeMagia = val(Lector.GetValue("INTERVALOS", "IntervaloGolpeMagia"))
     IntervaloNpcOwner = val(Lector.GetValue("INTERVALOS", "IntervaloNpcOwner", "10000"))
-    'frmMain.tLluvia.Interval = val(Lector.GetValue("INTERVALOS", "IntervaloPerdidaStaminaLluvia"))
-    'FrmInterv.txtIntervaloPerdidaStaminaLluvia.Text = frmMain.tLluvia.Interval
     MinutosWs = val(Lector.GetValue("INTERVALOS", "IntervaloWS"))
     If MinutosWs < 1 Then MinutosWs = 10
     IntervaloCerrarConexion = val(Lector.GetValue("INTERVALOS", "IntervaloCerrarConexion"))
