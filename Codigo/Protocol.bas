@@ -6489,6 +6489,7 @@ Public Sub HandleParticipar(ByVal UserIndex As Integer)
     With UserList(UserIndex)
         If RoomId = -1 Then
             ' Merge oficial E5-7 (c00c5919): sin sala, /PARTICIPAR va al torneo clasico si hay uno activo.
+            ' Torneo y evento publico nunca conviven (HandleCrearTorneo / ModLobby.CreatePublicEvent).
             If Torneo.HayTorneoaActivo Then
                 Call ParticiparTorneo(UserIndex)
                 Exit Sub

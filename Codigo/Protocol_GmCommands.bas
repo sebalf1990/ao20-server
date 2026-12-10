@@ -3830,11 +3830,21 @@ Public Sub HandleCrearTorneo(ByVal UserIndex As Integer)
         nombre = reader.ReadString8
         reglas = reader.ReadString8
         If EsGM(UserIndex) And ((.flags.Privilegios And e_PlayerType.Consejero) = 0) Then
-            If Torneo.HayTorneoaActivo Then
+            ' Merge oficial E5-7: interruptor del torneo clasico (sin la clave = apagado).
+            If Not IsFeatureEnabled("torneo_clasico") Then
+                Call WriteConsoleMsg(UserIndex, "El torneo clasico esta desactivado (toggle torneo_clasico).", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+                Exit Sub
+            End If
+            ' Un solo evento publico a la vez: ni otro torneo ni un evento del lobby (/PARTICIPAR va a uno solo).
+            If Torneo.HayTorneoaActivo Or IsEventActive() Then
                 Call WriteLocaleMsg(UserIndex, MSG_EVENT_ALREADY_ACTIVE_CANCEL_FIRST, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
                 Exit Sub
             End If
-            If cupos = 0 Then Exit Sub
+            If cupos = 0 Or costo < 0 Then Exit Sub
+            If Not MapaValido(Mapa) Then
+                Call WriteConsoleMsg(UserIndex, "Mapa invalido para el torneo.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
+                Exit Sub
+            End If
             If IsFeatureEnabled("professions_learnable") And Trabajador > 0 Then
                 Call WriteConsoleMsg(UserIndex, "No se puede crear un torneo de Trabajador con profesiones aprendibles activas.", e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
                 Exit Sub
@@ -3861,6 +3871,7 @@ Public Sub HandleCrearTorneo(ByVal UserIndex As Integer)
             Torneo.nombre = nombre
             Torneo.reglas = reglas
             Call IniciarTorneo
+            Call LogGM(GetUserRealName(UserIndex), "Creo torneo clasico '" & nombre & "': cupos " & cupos & ", costo " & costo & ", niveles " & NivelMinimo & "-" & NivelMaximo & ", mapa " & Mapa & " (" & x & "," & y & ")")
         End If
     End With
     Exit Sub

@@ -34,6 +34,9 @@ Attribute VB_Name = "ModTorneos"
 ' llamaba nadie. El oficial lo reconecto: /PARTICIPAR sin sala va al torneo
 ' cuando hay uno activo. El GM lo crea, lo comienza (o arranca solo al
 ' llenarse los cupos) y lo cancela desde el panel GM.
+' Torneo y evento publico del lobby nunca conviven: HandleCrearTorneo y
+' ModLobby.CreatePublicEvent se bloquean entre si.
+' Interruptor: toggle "torneo_clasico" en feature_toggle.ini (solo frena crear).
 ' ============================================================================
 
 Public Type t_Torneo
@@ -129,6 +132,12 @@ Public Sub ParticiparTorneo(ByVal UserIndex As Integer)
         End If
         If .flags.EnReto Then
             Call WriteLocaleMsg(UserIndex, MSG_ENCUENTRAS_RETO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos, vbNullString)
+            Exit Sub
+        End If
+        ' Merge oficial E5-7: en consulta o dentro de un escenario del lobby no se anota (paridad con
+        ' ModLobby.CanPlayerJoin; al comenzar se lo llevaria del evento en el que esta).
+        If .flags.EnConsulta Or IsUserInScenarioMap(UserIndex) Then
+            Call WriteLocaleMsg(UserIndex, MsgCantJoinWhileAnotherEvent, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
             Exit Sub
         End If
         If .Stats.GLD < Torneo.costo Then
@@ -265,22 +274,87 @@ Public Sub ComenzarTorneoOk()
     Dim slotIndex        As Long
     Dim participantIndex As Integer
     If Not Torneo.HayTorneoaActivo Then Exit Sub
+    'Sin participantes no se inicia el torneo: evita el placeholder de nombre sin sustituir en el broadcast.
+    If Torneo.participantes <= 0 Then Exit Sub
     Torneo.IsStarted = True
     For slotIndex = 1 To Torneo.cupos
         participantIndex = Torneo.IndexParticipantes(slotIndex)
         If participantIndex > 0 Then
-            nombres = nombres & UserList(participantIndex).name & LIST_SEPARATOR
-            x = Torneo.x
-            y = Torneo.y
-            Call FindLegalPos(participantIndex, Torneo.Mapa, x, y)
-            Call WarpUserChar(participantIndex, Torneo.Mapa, x, y, True)
+            ' Merge oficial E5-7: entre la inscripcion y el comienzo pudo ir preso, a un reto, a consulta
+            ' o a un evento del lobby. El warp lo sacaria de ahi: se lo baja del torneo y se le devuelve el oro.
+            If CanJoinStartingTournament(participantIndex) Then
+                nombres = nombres & UserList(participantIndex).name & LIST_SEPARATOR
+                x = Torneo.x
+                y = Torneo.y
+                Call FindLegalPos(participantIndex, Torneo.Mapa, x, y)
+                Call WarpUserChar(participantIndex, Torneo.Mapa, x, y, True)
+            Else
+                Call DropParticipantBeforeStart(slotIndex)
+            End If
         End If
     Next slotIndex
-    If Len(nombres) > 0 Then nombres = Left$(nombres, Len(nombres) - Len(LIST_SEPARATOR))
-    Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EVENTO_ELEGIDOS_PARTICIPAR_DAMOS_INICIO_EVENTO, nombres, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+    If Len(nombres) = 0 Then Exit Sub
+    nombres = Left$(nombres, Len(nombres) - Len(LIST_SEPARATOR))
+    Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EVENTO_ELEGIDOS_PARTICIPAR_DAMOS_INICIO_EVENTO, nombres, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)) 'Msg1676=Evento> Los elegidos para participar son: ¬1 damos inicio al evento.
     Exit Sub
 ComenzarTorneoOk_Err:
     Call TraceError(Err.Number, Err.Description, "ModTorneos.ComenzarTorneoOk", Erl)
+End Sub
+
+Private Function CanJoinStartingTournament(ByVal UserIndex As Integer) As Boolean
+    On Error GoTo CanJoinStartingTournament_Err
+    With UserList(UserIndex)
+        If .Counters.Pena > 0 Then Exit Function
+        If .flags.EnReto Then Exit Function
+        If .flags.EnConsulta Then Exit Function
+        If IsUserInScenarioMap(UserIndex) Then Exit Function
+    End With
+    CanJoinStartingTournament = True
+    Exit Function
+CanJoinStartingTournament_Err:
+    Call TraceError(Err.Number, Err.Description, "ModTorneos.CanJoinStartingTournament", Erl)
+End Function
+
+Private Sub DropParticipantBeforeStart(ByVal slotIndex As Long)
+    On Error GoTo DropParticipantBeforeStart_Err
+    Dim participantIndex As Integer
+    participantIndex = Torneo.IndexParticipantes(slotIndex)
+    If participantIndex <= 0 Then Exit Sub
+    Torneo.IndexParticipantes(slotIndex) = 0
+    Torneo.participantes = Torneo.participantes - 1
+    With UserList(participantIndex)
+        .flags.EnTorneo = False
+        .Stats.GLD = .Stats.GLD + Torneo.costo
+        Call WriteUpdateGold(participantIndex)
+        If .Counters.Pena > 0 Then
+            Call WriteLocaleMsg(participantIndex, MSG_NO_PUEDES_ANOTARTE_EVENTO_MIENTRAS_ENCARCELADO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+        Else
+            Call WriteLocaleMsg(participantIndex, MsgCantJoinWhileAnotherEvent, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+        End If
+    End With
+    Exit Sub
+DropParticipantBeforeStart_Err:
+    Call TraceError(Err.Number, Err.Description, "ModTorneos.DropParticipantBeforeStart", Erl)
+End Sub
+
+' Merge oficial E5-7: al terminar (cancelar) un torneo ya comenzado, los inscriptos que siguen en el
+' mapa del torneo vuelven a su ciudad (el Campo de Torneo 272 no tiene salidas). Mismo destino que
+' ModUnderworld.KickUsersFromMap.
+Private Sub SendParticipantHome(ByVal UserIndex As Integer)
+    On Error GoTo SendParticipantHome_Err
+    Dim HomeCityId As e_City
+    Dim targetX    As Long
+    Dim targetY    As Long
+    HomeCityId = UserList(UserIndex).Hogar
+    If Not IsValidCity(HomeCityId) Then HomeCityId = e_City.cUllathorpe
+    If Not FindNearestFreeTile(Cities(HomeCityId).map, Cities(HomeCityId).x, Cities(HomeCityId).y, False, SPAWN_SEARCH_MAX_RADIUS, targetX, targetY) Then
+        targetX = Cities(HomeCityId).x
+        targetY = Cities(HomeCityId).y
+    End If
+    Call WarpUserChar(UserIndex, Cities(HomeCityId).map, targetX, targetY, True)
+    Exit Sub
+SendParticipantHome_Err:
+    Call TraceError(Err.Number, Err.Description, "ModTorneos.SendParticipantHome", Erl)
 End Sub
 
 Public Sub ResetearTorneo()
@@ -294,6 +368,9 @@ Public Sub ResetearTorneo()
             UserList(participantIndex).flags.EnTorneo = False
             UserList(participantIndex).Stats.GLD = UserList(participantIndex).Stats.GLD + Torneo.costo
             Call WriteUpdateGold(participantIndex)
+            If Torneo.IsStarted And UserList(participantIndex).pos.Map = Torneo.Mapa Then
+                Call SendParticipantHome(participantIndex)
+            End If
         End If
     Next i
     Torneo.HayTorneoaActivo = False
