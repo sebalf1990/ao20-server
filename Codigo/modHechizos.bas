@@ -763,10 +763,8 @@ Public Sub HechizoInvocacion(ByVal UserIndex As Integer, ByRef b As Boolean)
     Dim spellSlot       As Integer
     Dim spellId         As Integer
     Dim i               As Integer
-    Dim j               As Integer
     Dim petSlot         As Integer
     Dim npcIndex        As Integer
-    Dim minTiempo       As Integer
     Dim TargetPos       As t_WorldPos
     Dim shouldAdjustNpc As Boolean
 
