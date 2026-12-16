@@ -1783,7 +1783,6 @@ Public Sub WriteCarpenterObjects(ByVal UserIndex As Integer)
     For i = 1 To UBound(ObjCarpintero())
         ' Can the user create this object? If so add it to the list....
         If ObjData(ObjCarpintero(i)).SkCarpinteria <= UserList(UserIndex).Stats.UserSkills(e_Skill.Carpinteria) Then
-            If i = 1 Then Debug.Print UserList(UserIndex).Stats.UserSkills(e_Skill.Carpinteria) \ ModCarpinteria(UserList(UserIndex).clase)
             count = count + 1
             validIndexes(count) = i
         End If
