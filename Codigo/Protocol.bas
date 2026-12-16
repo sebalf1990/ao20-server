@@ -6802,6 +6802,7 @@ ErrHandler:
 End Sub
 
 Private Sub HandleCancelDuel(ByVal UserIndex As Integer)
+    On Error GoTo HandleCancelDuel_Err
     With UserList(UserIndex)
         reader.ReadInt16
         If .flags.SolicitudReto.Estado <> e_SolicitudRetoEstado.Libre Then
@@ -6810,14 +6811,21 @@ Private Sub HandleCancelDuel(ByVal UserIndex As Integer)
             Call CancelarSolicitudReto(.flags.AceptoReto.ArrayIndex, MSG_RETO_CANCELO_ADMISION, GetUserDisplayName(UserIndex))
         End If
     End With
+    Exit Sub
+HandleCancelDuel_Err:
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleCancelDuel", Erl)
 End Sub
 
 Private Sub HandleQuitDuel(ByVal UserIndex As Integer)
+    On Error GoTo HandleQuitDuel_Err
     With UserList(UserIndex)
         If .flags.EnReto Then
             Call AbandonarReto(UserIndex, False)
         End If
     End With
+    Exit Sub
+HandleQuitDuel_Err:
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleQuitDuel", Erl)
 End Sub
 
 Private Sub HandleTransFerGold(ByVal UserIndex As Integer)

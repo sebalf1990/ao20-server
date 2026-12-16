@@ -878,6 +878,7 @@ Private Sub TiempoRetos_Timer()
     Dim IntervaloTimerRetosEnSegundos As Integer
     IntervaloTimerRetosEnSegundos = TiempoRetos.Interval * 0.001
     Dim Sala As Integer
+    Call CheckChallengeRequestTimeouts
     For Sala = 1 To Retos.TotalSalas
         With Retos.Salas(Sala)
             If .EnUso Then
