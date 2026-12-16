@@ -1279,10 +1279,17 @@ Sub RefillPotions(ByVal UserIndex As Integer)
 End Sub
 
 Sub GiveRewards()
-    Dim Team1    As String
-    Dim Team2    As String
-    Dim Reward   As Long
-    Dim TeamSize As Integer
+    ' Merge oficial E5-9 (rescued from 3cdfc73a, owner decision 2026-12-16): on a tie, or when the
+    ' winning team has nobody connected, the prize is split among ALL the participants still
+    ' connected (before, nobody was paid). A disconnected participant gets nothing. Integer division:
+    ' the remainder stays in the pool, so no gold is created. Nobody connected -> nobody paid, logged.
+    On Error GoTo GiveRewards_Err
+    Dim Team1          As String
+    Dim Team2          As String
+    Dim Reward         As Long
+    Dim TeamSize       As Integer
+    Dim ConnectedCount As Integer
+    Dim RewardAll      As Boolean
     If LobbyList(LobbyIndex).AvailableInscriptionMoney > 0 Then
         LobbyList(LobbyIndex).AvailableInscriptionMoney = LobbyList(LobbyIndex).AvailableInscriptionMoney * 0.95
     End If
@@ -1294,36 +1301,48 @@ Sub GiveRewards()
             ElseIf LobbyList(LobbyIndex).Players(i).team = 2 Then
                 Team2 = Team2 & UserList(LobbyList(LobbyIndex).Players(i).User.ArrayIndex).name & " "
             End If
+            ConnectedCount = ConnectedCount + 1
             If LobbyList(LobbyIndex).Players(i).team = Winner Then
                 TeamSize = TeamSize + 1
             End If
         End If
     Next i
+    RewardAll = (Winner <= 0 Or TeamSize = 0)
     ' Plan 05.002 wave 5: TeamSize can be 0 (a tie -> Winner = -1, or a winning team with no
     ' valid players) and neither GiveRewards nor MatchCompleted nor Update has a handler: the
     ' error 11 left the lobby stuck in InProgress. Also `/` rounds to even and UP, so the last
     ' winner could find the pool short.
-    If LobbyList(LobbyIndex).AvailableInscriptionMoney > 0 And TeamSize > 0 Then
-        Reward = LobbyList(LobbyIndex).AvailableInscriptionMoney \ TeamSize
-    End If
-    For i = 0 To LobbyList(LobbyIndex).RegisteredPlayers - 1
-        If IsValidUserRef(LobbyList(LobbyIndex).Players(i).User) Then
-            If LobbyList(LobbyIndex).Players(i).team = Winner Then
-                Call GiveGoldToPlayer(LobbyList(LobbyIndex), i, Reward)
+    If LobbyList(LobbyIndex).AvailableInscriptionMoney > 0 Then
+        If RewardAll Then
+            If ConnectedCount > 0 Then
+                Reward = LobbyList(LobbyIndex).AvailableInscriptionMoney \ ConnectedCount
+            Else
+                Call LogError("NavalBoarding.GiveRewards: nobody connected at the end of the match, prize of " & LobbyList(LobbyIndex).AvailableInscriptionMoney & " not paid (lobby " & LobbyIndex & ").")
             End If
+        Else
+            Reward = LobbyList(LobbyIndex).AvailableInscriptionMoney \ TeamSize
         End If
-    Next i
-    If Winner = -1 Then
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleEvenBroadcast, Team1 & "¬" & Team2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-    ElseIf Winner = 1 Then
+    End If
+    If Reward > 0 Then
+        For i = 0 To LobbyList(LobbyIndex).RegisteredPlayers - 1
+            If IsValidUserRef(LobbyList(LobbyIndex).Players(i).User) Then
+                If RewardAll Or LobbyList(LobbyIndex).Players(i).team = Winner Then
+                    Call GiveGoldToPlayer(LobbyList(LobbyIndex), i, Reward)
+                End If
+            End If
+        Next i
+    End If
+    If Winner = 1 Then
         Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleWinBroadcast, Team1 & "¬" & Team2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-        If Reward > 0 Then
-            Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleRewardBroadcast, Reward, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-        End If
     ElseIf Winner = 2 Then
         Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleWinBroadcast, Team2 & "¬" & Team1, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-        If Reward > 0 Then
-            Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleRewardBroadcast, Reward, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-        End If
+    Else
+        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleEvenBroadcast, Team1 & "¬" & Team2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
     End If
+    If Reward > 0 Then
+        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleRewardBroadcast, Reward, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+    End If
+    Exit Sub
+GiveRewards_Err:
+    Call TraceError(Err.Number, Err.Description, "NavalBoarding.GiveRewards", Erl)
 End Sub
