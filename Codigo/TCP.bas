@@ -504,23 +504,6 @@ HayPCarea_Err:
     Call TraceError(Err.Number, Err.Description, "TCP.HayPCarea", Erl)
 End Function
 
-Function HayOBJarea(pos As t_WorldPos, ObjIndex As Integer) As Boolean
-    On Error GoTo HayOBJarea_Err
-    Dim x As Integer, y As Integer
-    For y = pos.y - MinYBorder + 1 To pos.y + MinYBorder - 1
-        For x = pos.x - MinXBorder + 1 To pos.x + MinXBorder - 1
-            If MapData(x, y, pos.Map).ObjInfo.ObjIndex = ObjIndex Then
-                HayOBJarea = True
-                Exit Function
-            End If
-        Next x
-    Next y
-    HayOBJarea = False
-    Exit Function
-HayOBJarea_Err:
-    Call TraceError(Err.Number, Err.Description, "TCP.HayOBJarea", Erl)
-End Function
-
 Function ValidateChr(ByVal UserIndex As Integer) As Boolean
     On Error GoTo ValidateChr_Err
     ValidateChr = UserList(UserIndex).Char.body <> 0 And Validate_Skills(UserIndex)
@@ -951,6 +934,15 @@ Sub ResetUserFlags(ByVal UserIndex As Integer)
         .TomoPocion = False
         .Descuento = vbNullString
         .Descansar = False
+        .CampfireWarmthNotified = False
+        .OpenCampfireId = 0
+        .CookingCampfireId = 0
+        .CookingRawObj = 0
+        .CookingCookedObj = 0
+        .CookingTotal = 0
+        .CookingRetrieved = 0
+        .CookingStartTick = 0
+        .CookingUnitMs = 0
         .Navegando = 0
         .Oculto = 0
         .Envenenado = 0

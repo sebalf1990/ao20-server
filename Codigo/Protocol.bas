@@ -487,6 +487,16 @@ Public Function HandleIncomingData(ByVal ConnectionID As Long, ByVal Message As 
             Call HandleTrainList(UserIndex)
         Case ClientPacketID.eRest
             Call HandleRest(UserIndex)
+        Case ClientPacketID.eCampfireCook
+            Call HandleCampfireCook(UserIndex)
+        Case ClientPacketID.eCampfireRetrieve
+            Call HandleCampfireRetrieve(UserIndex)
+        Case ClientPacketID.eCampfireAddCoal
+            Call HandleCampfireAddCoal(UserIndex)
+        Case ClientPacketID.eCampfireExtinguish
+            Call HandleCampfireExtinguish(UserIndex)
+        Case ClientPacketID.eCampfireCancelCook
+            Call HandleCampfireCancelCook(UserIndex)
         Case ClientPacketID.eMeditate
             Call HandleMeditate(UserIndex)
         Case ClientPacketID.eResucitate
@@ -2905,7 +2915,14 @@ Private Sub HandleDoubleClick(ByVal UserIndex As Integer)
         Dim y As Byte
         x = reader.ReadInt8()
         y = reader.ReadInt8()
+        ' Supervivencia (oficial aeb19ab6): doble click sobre una fogata YA encendida abre su panel. Se mira antes
+        ' de HandleWorldAction para que el doble click que prende las ramitas no abra el panel en el mismo golpe.
+        Dim eraFogata As Boolean
+        If InMapBounds(.pos.Map, x, y) Then eraFogata = (MapData(x, y, .pos.Map).ObjInfo.ObjIndex = FOGATA)
         Call HandleWorldAction(UserIndex, .pos.Map, x, y)
+        If eraFogata Then
+            If MapData(x, y, .pos.Map).ObjInfo.ObjIndex = FOGATA Then Call OpenCampfirePanel(UserIndex, x, y)
+        End If
     End With
     Exit Sub
 HandleDoubleClick_Err:
@@ -4992,7 +5009,7 @@ Private Sub HandleRest(ByVal UserIndex As Integer)
             Call WriteLocaleMsg(UserIndex, MSG_MUERTO_SOLO_PODES_USAR_ITEMS_CUANDO_VIVO, e_TextChannel.TEXTCHANNEL_COMBAT, e_FontTypeNames.FONTTYPE_New_Naranja)
             Exit Sub
         End If
-        If HayOBJarea(.pos, FOGATA) Then
+        If IsUserInCampfireRange(UserIndex) Then
             Call WriteRestOK(UserIndex)
             If Not .flags.Descansar Then
                 ' Msg753=Te acomodás junto a la fogata y comenzas a descansar.
@@ -5017,6 +5034,56 @@ Private Sub HandleRest(ByVal UserIndex As Integer)
     Exit Sub
 HandleRest_Err:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleRest", Erl)
+End Sub
+
+Private Sub HandleCampfireCook(ByVal UserIndex As Integer)
+    On Error GoTo HandleCampfireCook_Err
+    Dim inventorySlot As Byte
+    Dim cookAmount    As Integer
+    inventorySlot = reader.ReadInt8()
+    cookAmount = reader.ReadInt16()
+    Call CookAtOpenCampfire(UserIndex, inventorySlot, cookAmount)
+    Exit Sub
+HandleCampfireCook_Err:
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleCampfireCook", Erl)
+End Sub
+
+Private Sub HandleCampfireRetrieve(ByVal UserIndex As Integer)
+    On Error GoTo HandleCampfireRetrieve_Err
+    Call RetrieveCookedFood(UserIndex)
+    Exit Sub
+HandleCampfireRetrieve_Err:
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleCampfireRetrieve", Erl)
+End Sub
+
+Private Sub HandleCampfireAddCoal(ByVal UserIndex As Integer)
+    On Error GoTo HandleCampfireAddCoal_Err
+    Dim inventorySlot As Byte
+    Dim coalAmount    As Integer
+    inventorySlot = reader.ReadInt8()
+    coalAmount = reader.ReadInt16()
+    Call AddCoalToOpenCampfire(UserIndex, inventorySlot, coalAmount)
+    Exit Sub
+HandleCampfireAddCoal_Err:
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleCampfireAddCoal", Erl)
+End Sub
+
+Private Sub HandleCampfireExtinguish(ByVal UserIndex As Integer)
+    On Error GoTo HandleCampfireExtinguish_Err
+    Call ExtinguishOpenCampfire(UserIndex)
+    Exit Sub
+HandleCampfireExtinguish_Err:
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleCampfireExtinguish", Erl)
+End Sub
+
+Private Sub HandleCampfireCancelCook(ByVal UserIndex As Integer)
+    On Error GoTo HandleCampfireCancelCook_Err
+    Dim cancelAmount As Integer
+    cancelAmount = reader.ReadInt16()
+    Call CancelCookingAtOpenCampfire(UserIndex, cancelAmount)
+    Exit Sub
+HandleCampfireCancelCook_Err:
+    Call TraceError(Err.Number, Err.Description, "Protocol.HandleCampfireCancelCook", Erl)
 End Sub
 
 Private Sub HandleMeditate(ByVal UserIndex As Integer)
