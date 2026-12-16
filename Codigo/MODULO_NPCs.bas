@@ -406,6 +406,12 @@ Sub ResetNpcMainInfo(ByVal NpcIndex As Integer)
         .TipoItems = 0
         .Veneno = 0
         .AtaqueCola = 0
+        .ParticulaGolpe = 0
+        .ParticulaGolpeNorte = 0
+        .ParticulaGolpeSur = 0
+        .ParticulaGolpeEste = 0
+        .ParticulaGolpeOeste = 0
+        .ParticulaGolpeTime = 0
         .Desc = vbNullString
         .NumDropQuest = 0
         If IsValidUserRef(.MaestroUser) Then Call QuitarMascota(.MaestroUser.ArrayIndex, NpcIndex)
@@ -1177,6 +1183,13 @@ Private Sub LoadNpcInfoIntoCache(ByVal NpcNumber As Integer)
         Call modElementalCombat.ParseElementalSourceFromIni(LeerNPCs, SectionName, .Elemental)
         Call modElementalCombat.ParseElementalResistFromIni(LeerNPCs, SectionName, .ElementalResist)
         .AtaqueCola = Val(LeerNPCs.GetValue(SectionName, "AtaqueCola"))
+        ' Particula de golpe (ported from a530f12a/bdc40e88): 0 o ausente = sin particula; las direccionales pisan a la general
+        .ParticulaGolpe = Val(LeerNPCs.GetValue(SectionName, "ParticulaGolpe"))
+        .ParticulaGolpeNorte = Val(LeerNPCs.GetValue(SectionName, "ParticulaGolpeNorte"))
+        .ParticulaGolpeSur = Val(LeerNPCs.GetValue(SectionName, "ParticulaGolpeSur"))
+        .ParticulaGolpeEste = Val(LeerNPCs.GetValue(SectionName, "ParticulaGolpeEste"))
+        .ParticulaGolpeOeste = Val(LeerNPCs.GetValue(SectionName, "ParticulaGolpeOeste"))
+        .ParticulaGolpeTime = Val(LeerNPCs.GetValue(SectionName, "ParticulaGolpeTime"))
         .Domable = Val(LeerNPCs.GetValue(SectionName, "Domable"))
         .AttackableByEveryone = Val(LeerNPCs.GetValue(SectionName, "AttackableByEveryone", 0))
         .MapEntryPrice = Val(LeerNPCs.GetValue(SectionName, "MapEntryPrice", 0))
@@ -1570,6 +1583,12 @@ Private Sub InitializeNpcFromInfo(ByVal NpcIndex As Integer, _
         .flags.ExpCount = .GiveEXP
         .Veneno = Info.Veneno
         .AtaqueCola = Info.AtaqueCola
+        .ParticulaGolpe = Info.ParticulaGolpe
+        .ParticulaGolpeNorte = Info.ParticulaGolpeNorte
+        .ParticulaGolpeSur = Info.ParticulaGolpeSur
+        .ParticulaGolpeEste = Info.ParticulaGolpeEste
+        .ParticulaGolpeOeste = Info.ParticulaGolpeOeste
+        .ParticulaGolpeTime = Info.ParticulaGolpeTime
         .flags.Domable = Info.Domable
         .flags.AttackableByEveryone = Info.AttackableByEveryone
         .flags.MapEntryPrice = Info.MapEntryPrice

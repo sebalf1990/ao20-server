@@ -3869,6 +3869,12 @@ Public Type t_NpcInfoCache
     GiveEXPClan As Long
     Veneno As Integer
     AtaqueCola As Integer
+    ParticulaGolpe As Integer
+    ParticulaGolpeNorte As Integer
+    ParticulaGolpeSur As Integer
+    ParticulaGolpeEste As Integer
+    ParticulaGolpeOeste As Integer
+    ParticulaGolpeTime As Long
     Domable As Integer
     AttackableByEveryone As Integer
     MapEntryPrice As Long
@@ -4029,6 +4035,12 @@ Public Type t_Npc
     SoundClose As Integer
     Veneno As Byte
     AtaqueCola As Byte
+    ParticulaGolpe As Integer
+    ParticulaGolpeNorte As Integer
+    ParticulaGolpeSur As Integer
+    ParticulaGolpeEste As Integer
+    ParticulaGolpeOeste As Integer
+    ParticulaGolpeTime As Long
     pos As t_WorldPos 'Posicion
     Orig As t_WorldPos
     Movement As e_TipoAI
