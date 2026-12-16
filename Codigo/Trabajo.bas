@@ -1367,22 +1367,28 @@ Public Sub AlquimistaConstruirItem(ByVal UserIndex As Integer, ByVal ItemIndex A
         Exit Sub
     End If
     ' === [ Main Logic ] ===
+    ' Merge oficial E5-9 (rescued from 46484256): the checks run in sequence (tool, recipe list, skill,
+    ' known recipe) and the materials go last, so "not enough roots" no longer shows when the problem
+    ' is another one. A skill too low or a recipe not learned stop the macro.
     Dim ebHasMats As Boolean, ebHasSkill As Boolean, ebValidRecipeType As Boolean, ebHasTool As Boolean, ebKnowsRecipe As Boolean
-    ebHasMats = AlquimistaTieneMateriales(UserIndex, ItemIndex)
-    ebHasSkill = (UserList(UserIndex).Stats.UserSkills(e_Skill.Alquimia) >= ObjData(ItemIndex).SkPociones)
-    ebValidRecipeType = PuedeConstruirAlquimista(ItemIndex)
-    ebHasTool = (ObjData(ToolIndex).OBJType = e_OBJType.otWorkingTools And ObjData(ToolIndex).Subtipo = 4)
-    ebKnowsRecipe = KnowsCraftingRecipe(UserIndex, ItemIndex)
-    If ebHasMats And ebHasSkill And ebValidRecipeType And ebHasTool And ebKnowsRecipe Then
+    ebHasTool = (ObjData(ToolIndex).OBJType = e_OBJType.otWorkingTools And ObjData(ToolIndex).Subtipo = e_WorkingToolSubType.AlchemyCauldron)
+    If ebHasTool Then ebValidRecipeType = PuedeConstruirAlquimista(ItemIndex)
+    If ebValidRecipeType Then
+        ebHasSkill = (UserList(UserIndex).Stats.UserSkills(e_Skill.Alquimia) >= ObjData(ItemIndex).SkPociones)
+        If Not ebHasSkill Then Call WriteMacroTrabajoToggle(UserIndex, False)
+    End If
+    If ebHasSkill Then
+        ebKnowsRecipe = KnowsCraftingRecipe(UserIndex, ItemIndex)
+        If Not ebKnowsRecipe Then Call WriteMacroTrabajoToggle(UserIndex, False)
+    End If
+    If ebKnowsRecipe Then ebHasMats = AlquimistaTieneMateriales(UserIndex, ItemIndex)
+    If ebHasMats Then
         Dim MiObj As t_Obj
         MiObj.amount = 1
         MiObj.ObjIndex = ItemIndex
         MiObj.ElementalTags = ObjData(ItemIndex).ElementalTags
         If Not ConsumeCraftingMaterials(UserIndex, MiObj, e_JobsTypes.Alchemist) Then Exit Sub
-        If Not HungerThirstStaminaDisabled Then
-            UserList(UserIndex).Stats.MinSta = UserList(UserIndex).Stats.MinSta - 1
-            Call WriteUpdateSta(UserIndex)
-        End If
+        Call QuitarSta(UserIndex, 1)
         ' AGREGAR FX
         Call SendData(SendTarget.ToIndex, UserIndex, PrepareMessageParticleFX(UserList(UserIndex).Char.charindex, 253, 25, False, ObjData(ItemIndex).GrhIndex))
         Call SendData(SendTarget.ToPCAliveArea, UserIndex, PrepareMessagePlayWave(1152, UserList(UserIndex).pos.x, UserList(UserIndex).pos.y))
@@ -1402,8 +1408,8 @@ Public Sub AlquimistaConstruirItem(ByVal UserIndex As Integer, ByVal ItemIndex A
         UserList(UserIndex).Counters.Trabajando = UserList(UserIndex).Counters.Trabajando + 1
         Call WorkFatigue_RegisterWork(UserIndex, WF_KIND_CRAFT)
     Else
-        ' Grupo 7 (plan 10.001, punto 7b): craft_fail, motivo por prioridad materiales>skill>receta>herramienta.
-        Call modElementalBalanceLog.LogCraftFail(UserIndex, CLng(ItemIndex), IIf(Not ebHasMats, 0, IIf(Not ebHasSkill, 1, IIf(Not ebValidRecipeType Or Not ebKnowsRecipe, 2, 3))))
+        ' Grupo 7 (plan 10.001, punto 7b): craft_fail; motivo = el primer chequeo que fallo (herramienta 3, lista/receta 2, skill 1, materiales 0).
+        Call modElementalBalanceLog.LogCraftFail(UserIndex, CLng(ItemIndex), IIf(Not ebHasTool, 3, IIf(Not ebValidRecipeType, 2, IIf(Not ebHasSkill, 1, IIf(Not ebKnowsRecipe, 2, 0)))))
     End If
     Exit Sub
 AlquimistaConstruirItem_Err:
@@ -1426,33 +1432,41 @@ Public Sub SastreConstruirItem(ByVal UserIndex As Integer, ByVal ItemIndex As In
         Call WriteLocaleMsg(UserIndex, MSG_PROF_NO_APRENDIDA, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, CStr(e_Skill.Sastreria))
         Exit Sub
     End If
-    If Not UserList(UserIndex).Stats.MinSta > 0 Then
+    ' Merge oficial E5-9 (rescued from 46484256): the action costs CRAFTING_STAMINA_COST, so 1 point of
+    ' stamina is not enough (before, the check was "> 0" and the stamina could go negative).
+    If UserList(UserIndex).Stats.MinSta < CRAFTING_STAMINA_COST Then
         'Msg2129=¡No tengo energía!
         Call SendData(SendTarget.ToIndex, UserIndex, PrepareLocalizedChatOverHead(MSG_NO_ENERGY, UserList(UserIndex).Char.charindex, vbWhite))
         'Msg93=Estás muy cansado
         Call WriteLocaleMsg(UserIndex, MSG_MUY_CANSADO, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
         Exit Sub
     End If
-    If ItemIndex = 0 Then Exit Sub
+    ' Merge oficial E5-9 (rescued from 46484256): ItemIndex bounds and a message when no tool is equipped
+    ' (the click used to do nothing).
+    If ItemIndex < 1 Or ItemIndex > UBound(ObjData) Then Exit Sub
     If UserList(UserIndex).invent.EquippedWorkingToolObjIndex = 0 Then
+        'Msg376=Antes de usar la herramienta deberías equipártela.
+        Call WriteLocaleMsg(UserIndex, MSG_MUST_EQUIP_TOOL_FIRST, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
         Exit Sub
     End If
+    ' Merge oficial E5-9 (rescued from 46484256): checks in sequence, materials last. A skill too low
+    ' stops the macro.
     Dim ebHasMats As Boolean, ebHasSkill As Boolean, ebValidRecipeType As Boolean, ebHasTool As Boolean, ebKnowsRecipe As Boolean
-    ebHasMats = SastreTieneMateriales(UserIndex, ItemIndex)
-    ebHasSkill = (UserList(UserIndex).Stats.UserSkills(e_Skill.Sastreria) >= ObjData(ItemIndex).SkSastreria)
-    ebValidRecipeType = PuedeConstruirSastre(ItemIndex)
     ebHasTool = (ObjData(UserList(UserIndex).invent.EquippedWorkingToolObjIndex).OBJType = e_OBJType.otWorkingTools And ObjData(UserList(UserIndex).invent.EquippedWorkingToolObjIndex).Subtipo = e_WorkingToolSubType.TailorSewingbox)
-    ebKnowsRecipe = KnowsCraftingRecipe(UserIndex, ItemIndex)
-    If ebHasMats And ebHasSkill And ebValidRecipeType And ebHasTool And ebKnowsRecipe Then
+    If ebHasTool Then ebValidRecipeType = PuedeConstruirSastre(ItemIndex)
+    If ebValidRecipeType Then
+        ebHasSkill = (UserList(UserIndex).Stats.UserSkills(e_Skill.Sastreria) >= ObjData(ItemIndex).SkSastreria)
+        If Not ebHasSkill Then Call WriteMacroTrabajoToggle(UserIndex, False)
+    End If
+    If ebHasSkill Then ebKnowsRecipe = KnowsCraftingRecipe(UserIndex, ItemIndex)
+    If ebKnowsRecipe Then ebHasMats = SastreTieneMateriales(UserIndex, ItemIndex)
+    If ebHasMats Then
         Dim MiObj As t_Obj
         MiObj.amount = 1
         MiObj.ObjIndex = ItemIndex
         MiObj.ElementalTags = ObjData(ItemIndex).ElementalTags
         If Not ConsumeCraftingMaterials(UserIndex, MiObj, e_JobsTypes.Tailor) Then Exit Sub
-        If Not HungerThirstStaminaDisabled Then
-            UserList(UserIndex).Stats.MinSta = UserList(UserIndex).Stats.MinSta - 2
-            Call WriteUpdateSta(UserIndex)
-        End If
+        Call QuitarSta(UserIndex, CRAFTING_STAMINA_COST)
         If IsFeatureEnabled("gain_exp_while_working") Then
             Call GiveExpWhileWorking(UserIndex, MiObj, e_JobsTypes.Tailor)
             Call WriteUpdateExp(UserIndex)
@@ -1471,8 +1485,8 @@ Public Sub SastreConstruirItem(ByVal UserIndex As Integer, ByVal ItemIndex As In
         UserList(UserIndex).Counters.Trabajando = UserList(UserIndex).Counters.Trabajando + 1
         Call WorkFatigue_RegisterWork(UserIndex, WF_KIND_CRAFT)
     Else
-        ' Grupo 7 (plan 10.001, punto 7b): craft_fail, motivo por prioridad materiales>skill>receta>herramienta.
-        Call modElementalBalanceLog.LogCraftFail(UserIndex, CLng(ItemIndex), IIf(Not ebHasMats, 0, IIf(Not ebHasSkill, 1, IIf(Not ebValidRecipeType Or Not ebKnowsRecipe, 2, 3))))
+        ' Grupo 7 (plan 10.001, punto 7b): craft_fail; motivo = el primer chequeo que fallo (herramienta 3, lista/receta 2, skill 1, materiales 0).
+        Call modElementalBalanceLog.LogCraftFail(UserIndex, CLng(ItemIndex), IIf(Not ebHasTool, 3, IIf(Not ebValidRecipeType, 2, IIf(Not ebHasSkill, 1, IIf(Not ebKnowsRecipe, 2, 0)))))
     End If
     Exit Sub
 SastreConstruirItem_Err:
