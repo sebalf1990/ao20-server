@@ -2915,12 +2915,13 @@ Private Sub HandleDoubleClick(ByVal UserIndex As Integer)
         Dim y As Byte
         x = reader.ReadInt8()
         y = reader.ReadInt8()
+        ' Supervivencia (oficial aeb19ab6): doble click sobre una fogata YA encendida abre su panel. Se mira antes
+        ' de HandleWorldAction para que el doble click que prende las ramitas no abra el panel en el mismo golpe.
+        Dim eraFogata As Boolean
+        If InMapBounds(.pos.Map, x, y) Then eraFogata = (MapData(x, y, .pos.Map).ObjInfo.ObjIndex = FOGATA)
         Call HandleWorldAction(UserIndex, .pos.Map, x, y)
-        ' Supervivencia (oficial aeb19ab6): doble click sobre una fogata encendida abre su panel.
-        If InMapBounds(.pos.Map, x, y) Then
-            If MapData(x, y, .pos.Map).ObjInfo.ObjIndex = FOGATA Then
-                Call OpenCampfirePanel(UserIndex, x, y)
-            End If
+        If eraFogata Then
+            If MapData(x, y, .pos.Map).ObjInfo.ObjIndex = FOGATA Then Call OpenCampfirePanel(UserIndex, x, y)
         End If
     End With
     Exit Sub
