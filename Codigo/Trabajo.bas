@@ -1953,7 +1953,8 @@ Public Sub QuitarSta(ByVal UserIndex As Integer, ByVal Cantidad As Integer)
     If HungerThirstStaminaDisabled Then Exit Sub
     UserList(UserIndex).Stats.MinSta = UserList(UserIndex).Stats.MinSta - Cantidad
     If UserList(UserIndex).Stats.MinSta < 0 Then UserList(UserIndex).Stats.MinSta = 0
-    If UserList(UserIndex).Stats.MinSta = 0 Then Exit Sub
+    ' Merge oficial E5-9 review: the client is told the new stamina also when it reaches 0 (it used to
+    ' keep showing the old value). No caller sends WriteUpdateSta after QuitarSta, so this is the only send.
     Call WriteUpdateSta(UserIndex)
     Exit Sub
 QuitarSta_Err:

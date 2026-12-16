@@ -1675,3 +1675,5 @@ Public Const MSG_CAMPFIRE_NOT_LIT           As Integer = 2343
 Public Const MSG_CAMPFIRE_COOKING_ELSEWHERE As Integer = 2344
 Public Const MSG_RAW_FOOD_MUST_COOK         As Integer = 2345
 Public Const MSG_CAMPFIRE_TOO_CLOSE         As Integer = 2346
+' Merge oficial E5-9 review: CTF capacity rounded down to an even number (GM only). Text in Stage 7.
+Public Const MSG_CTF_CAPACITY_ADJUSTED_EVEN   As Integer = 2375

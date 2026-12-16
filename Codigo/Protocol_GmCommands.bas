@@ -4198,7 +4198,8 @@ Public Function HandleIniciarCaptura(ByVal RequesterIndex As Integer, EventSetti
         EventSettings.MaxPlayers = EventSettings.MaxPlayers - 1
         If EventSettings.MaxPlayers < 2 Then EventSettings.MaxPlayers = 2
         If RequesterIndex <> EVENT_NO_USER Then
-            Call WriteConsoleMsg(RequesterIndex, "Captura de bandera: cupo ajustado a " & EventSettings.MaxPlayers & " (tiene que ser par).", e_TextChannel.TEXTCHANNEL_SERVER_STAFF, e_FontTypeNames.FONTTYPE_INFO)
+            'Msg2375=Captura de bandera: cupo ajustado a ¬1 (tiene que ser par).
+            Call WriteLocaleMsg(RequesterIndex, MSG_CTF_CAPACITY_ADJUSTED_EVEN, e_TextChannel.TEXTCHANNEL_SERVER_STAFF, e_FontTypeNames.FONTTYPE_INFO, CStr(EventSettings.MaxPlayers))
         End If
     End If
     If EventSettings.MinPlayers > EventSettings.MaxPlayers Then EventSettings.MinPlayers = EventSettings.MaxPlayers
