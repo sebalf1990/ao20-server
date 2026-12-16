@@ -1495,6 +1495,10 @@ Public Const MSG_SE_HA_DESCONECTADO As Integer = 2038
 Public Const MSG_CLAN_HA_ENVIADO_SOLICITUD_PARA_UNIRSE_AL_CLAN As Integer = 2039
 Public Const MSG_COMERCIO_FINALIZADO_EXITO As Integer = 2290
 Public Const MSG_NO_PODES_CONSUMIR_MAS_CARTAS As Integer = 2292
+' Merge oficial E5-9 (rescued from 0216a7b8): collectible cards. Texts go to the localindex in Stage 7.
+Public Const MSG_CARD_MAX_REACHED_EXCESS_LOST As Integer = 2372
+Public Const MSG_CARD_ALBUM_DISABLED          As Integer = 2373
+Public Const MSG_CARD_ADDED_TO_COLLECTION     As Integer = 2374
 
 ' AO20 private message IDs (plan 15.001 D6): moved from 2200-2215 to 9000-9015, the official range keeps growing.
 Public Const MSG_PROF_NO_APRENDIDA As Integer = 9000
@@ -1671,3 +1675,5 @@ Public Const MSG_CAMPFIRE_NOT_LIT           As Integer = 2343
 Public Const MSG_CAMPFIRE_COOKING_ELSEWHERE As Integer = 2344
 Public Const MSG_RAW_FOOD_MUST_COOK         As Integer = 2345
 Public Const MSG_CAMPFIRE_TOO_CLOSE         As Integer = 2346
+' Merge oficial E5-9 review: CTF capacity rounded down to an even number (GM only). Text in Stage 7.
+Public Const MSG_CTF_CAPACITY_ADJUSTED_EVEN   As Integer = 2375

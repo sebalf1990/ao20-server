@@ -3175,10 +3175,16 @@ Sub UseInvItem(ByVal UserIndex As Integer, ByVal Slot As Byte, ByVal ByClick As 
                         Call QuitarUserInvItem(UserIndex, Slot, 1)
                         Call LogCardConsumption(.Id, .name, .AccountID, MiObj.ObjIndex, 1)
                         Call UpdateUserInv(False, UserIndex, Slot)
+                        'Msg2374=Agregaste ¬1 a tu colección.
+                        Call WriteLocaleMsg(UserIndex, MSG_CARD_ADDED_TO_COLLECTION, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO, ObjData(MiObj.ObjIndex).name)
                     Else
                         'Msg2292=No podés consumir más cartas de este tipo.
                         Call WriteLocaleMsg(UserIndex, MSG_NO_PODES_CONSUMIR_MAS_CARTAS, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                     End If
+                Else
+                    ' Merge oficial E5-9 (rescued from 0216a7b8): with the album off the click used to do nothing.
+                    'Msg2373=El álbum de cartas está deshabilitado por el momento.
+                    Call WriteLocaleMsg(UserIndex, MSG_CARD_ALBUM_DISABLED, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
                 End If
         End Select
     End With

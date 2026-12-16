@@ -12,7 +12,6 @@ Option Explicit
 'whenever the business logic sees fit (eg: combat, finance, etc)
 
 Private Const MAX_COLLECTIBLE_CARDS_QUANTITY_SIZE = 1024
-Private Const MAX_COLLECTIBLE_CARDS_BITARRAY_SIZE = 128
 
 Public Enum e_CardRarity
     Bronce = 1
@@ -50,18 +49,20 @@ Public Sub ResetUserAccountCollectibleCardCollection(ByRef User As t_User)
     ' This routine is called both when a slot is freed (TCP.ResetUserSlot) and
     ' right before loading a collection from the database, so the arrays are
     ' always consistent with the account that is currently logged in.
+    ' Merge oficial E5-9 (rescued from 0216a7b8): error handler; the unused bit array is gone.
+    On Error GoTo ResetUserAccountCollectibleCardCollection_Err
     Dim i As Integer
 
     For i = 1 To MAX_COLLECTIBLE_CARDS_QUANTITY_SIZE
         User.AccountCollectibleCardQuantities(i) = 0
     Next i
+    Exit Sub
 
-    For i = 1 To MAX_COLLECTIBLE_CARDS_BITARRAY_SIZE
-        User.AccountCollectibleCardBitArray(i) = 0
-    Next i
+ResetUserAccountCollectibleCardCollection_Err:
+    Call TraceError(Err.Number, Err.Description, "ModCollectibleCards.ResetUserAccountCollectibleCardCollection", Erl)
 End Sub
 
-Public Function SetupUserAccountAccountCollectibleCardBitArray(ByRef User As t_User)
+Public Sub SetupUserAccountAccountCollectibleCardBitArray(ByRef User As t_User)
     On Error GoTo GetUserCollectibleCards_Err
     Dim RS As ADODB.Recordset
     Dim CardIndex As Long
@@ -78,7 +79,7 @@ Public Function SetupUserAccountAccountCollectibleCardBitArray(ByRef User As t_U
     Set RS = Query(GET_ACCOUNT_COLLECTIBLE_CARDS, User.AccountID)
     If RS Is Nothing Then
         Call TraceError(0, "Could not load collectible cards: " & DBError, "ModCollectibleCards.SetupUserAccountAccountCollectibleCardBitArray", Erl)
-        Exit Function
+        Exit Sub
     End If
 
     Do While Not RS.EOF
@@ -94,12 +95,16 @@ Public Function SetupUserAccountAccountCollectibleCardBitArray(ByRef User As t_U
     RS.Close
 
     Set RS = Nothing
-    Exit Function
+    Exit Sub
 
 GetUserCollectibleCards_Err:
     Call TraceError(Err.Number, Err.Description, "ModCollectibleCards.SetupUserAccountAccountCollectibleCardBitArray", Erl)
+    ' Merge oficial E5-9 (rescued from 0216a7b8): close the Recordset when the load fails halfway.
+    If Not RS Is Nothing Then
+        If RS.State = adStateOpen Then Call RS.Close
+    End If
     Set RS = Nothing
-End Function
+End Sub
 
 ' Reads one card quantity straight from the database (the source of truth: another character of the
 ' same account may have changed it after this one logged in). Returns False on a database failure.
@@ -136,9 +141,11 @@ End Sub
 ' Consumes one card item into the account collection. Returns True when the item must be consumed.
 '  - Returns False (item NOT consumed) when the account already holds MAX_COLLECTIBLE_CARD_COPIES of
 '    the card, or when the database could not be read/written (nothing is granted in memory either).
-'  - The increment depends on the rarity (CardBronce/Silver/GoldQuantity in the server config); with an
-'    increment of 0 the item is still consumed and nothing is added (same as before plan 24.001).
-'  - The quantity is capped at MAX_COLLECTIBLE_CARD_COPIES inside SQL and written immediately.
+'  - The increment depends on the rarity (CardBronce/Silver/GoldQuantity in the server config). A card
+'    whose rarity adds nothing (invalid rarity or an increment of 0) is NOT consumed (merge oficial E5-9,
+'    rescued from 0216a7b8: before, the item was spent for nothing).
+'  - The quantity is capped at MAX_COLLECTIBLE_CARD_COPIES inside SQL and written immediately. When the
+'    increment goes over the cap the player is told the excess was lost (Msg2372).
 Public Function AddCollectibleCardToUser(ByVal UserIndex As Integer, ByRef ObjCard As t_Obj) As Boolean
     On Error GoTo AddCollectibleCardToUser_Err
     If ObjCard.ObjIndex = 0 Then Exit Function
@@ -156,6 +163,10 @@ Public Function AddCollectibleCardToUser(ByVal UserIndex As Integer, ByRef ObjCa
     Dim RS As ADODB.Recordset
     AccountID = UserList(UserIndex).AccountID
 
+    ' A card that adds nothing must not be consumed (checked before touching the database).
+    Inc = GetCardRarityQuantity(ObjData(ObjCard.ObjIndex).CollectibleCardRarity)
+    If Inc <= 0 Then Exit Function
+
     ' Cap check against the database, not against this character's possibly stale copy.
     If Not ReadCardQuantityFromDb(AccountID, CardIndex, CurrentQty) Then Exit Function
     Call SyncCardQuantityInMemory(AccountID, CardIndex, CurrentQty)
@@ -164,33 +175,26 @@ Public Function AddCollectibleCardToUser(ByVal UserIndex As Integer, ByRef ObjCa
         Exit Function
     End If
 
-    If ObjData(ObjCard.ObjIndex).CollectibleCardRarity = e_CardRarity.Bronce Then
-        Inc = CLng(SvrConfig.GetValue("CardBronceQuantity"))
-    ElseIf ObjData(ObjCard.ObjIndex).CollectibleCardRarity = e_CardRarity.Silver Then
-        Inc = CLng(SvrConfig.GetValue("CardSilverQuantity"))
-    ElseIf ObjData(ObjCard.ObjIndex).CollectibleCardRarity = e_CardRarity.gold Then
-        Inc = CLng(SvrConfig.GetValue("CardGoldQuantity"))
-    Else
-        Inc = 0
+    DBError = vbNullString
+    Set RS = Query(ADD_ACCOUNT_COLLECTIBLE_CARD, AccountID, CLng(CardIndex), MAX_COLLECTIBLE_CARD_COPIES, Inc, MAX_COLLECTIBLE_CARD_COPIES, Inc)
+    If RS Is Nothing Then
+        ' Not persisted: do not grant the card in memory and do not consume the item.
+        Call TraceError(0, "Could not save collectible card " & CardIndex & " for account " & AccountID & ": " & DBError, "ModCollectibleCards.AddCollectibleCardToUser", Erl)
+        Exit Function
     End If
+    Set RS = Nothing
 
-    If Inc > 0 Then
-        DBError = vbNullString
-        Set RS = Query(ADD_ACCOUNT_COLLECTIBLE_CARD, AccountID, CLng(CardIndex), MAX_COLLECTIBLE_CARD_COPIES, Inc, MAX_COLLECTIBLE_CARD_COPIES, Inc)
-        If RS Is Nothing Then
-            ' Not persisted: do not grant the card in memory and do not consume the item.
-            Call TraceError(0, "Could not save collectible card " & CardIndex & " for account " & AccountID & ": " & DBError, "ModCollectibleCards.AddCollectibleCardToUser", Erl)
-            Exit Function
-        End If
-        Set RS = Nothing
+    ' Take the final value back from the database (it also reflects concurrent additions).
+    If Not ReadCardQuantityFromDb(AccountID, CardIndex, NewQty) Then
+        ' The write succeeded but the read-back failed: mirror what SQL just computed.
+        NewQty = CurrentQty + Inc
+        If NewQty > MAX_COLLECTIBLE_CARD_COPIES Then NewQty = MAX_COLLECTIBLE_CARD_COPIES
+    End If
+    Call SyncCardQuantityInMemory(AccountID, CardIndex, NewQty)
 
-        ' Take the final value back from the database (it also reflects concurrent additions).
-        If Not ReadCardQuantityFromDb(AccountID, CardIndex, NewQty) Then
-            ' The write succeeded but the read-back failed: mirror what SQL just computed.
-            NewQty = CurrentQty + Inc
-            If NewQty > MAX_COLLECTIBLE_CARD_COPIES Then NewQty = MAX_COLLECTIBLE_CARD_COPIES
-        End If
-        Call SyncCardQuantityInMemory(AccountID, CardIndex, NewQty)
+    If CurrentQty + Inc > MAX_COLLECTIBLE_CARD_COPIES Then
+        'Msg2372=Alcanzaste el máximo de 10 en esta carta. El excedente se perdió.
+        Call WriteLocaleMsg(UserIndex, MSG_CARD_MAX_REACHED_EXCESS_LOST, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
     End If
 
     AddCollectibleCardToUser = True
@@ -202,26 +206,24 @@ AddCollectibleCardToUser_Err:
     AddCollectibleCardToUser = False
 End Function
 
-Public Function HasUserCollectedNpcCard(ByVal UserIndex As Integer, ByVal NpcIndex As Integer) As Boolean
-    Dim CardIndex As Integer
-    CardIndex = NpcList(NpcIndex).CollectibleCardIndex
-    
-    If CardIndex < 1 Or CardIndex > MAX_COLLECTIBLE_CARDS_QUANTITY_SIZE Then
-        HasUserCollectedNpcCard = False
-        Exit Function
-    End If
-    
-    ' Check if quantity is greater than 0
-    HasUserCollectedNpcCard = (UserList(UserIndex).AccountCollectibleCardQuantities(CardIndex) > 0)
-End Function
+' Merge oficial E5-9 (rescued from 0216a7b8): copies a card of this rarity adds (0 = adds nothing).
+Private Function GetCardRarityQuantity(ByVal CardRarity As Integer) As Long
+    On Error GoTo GetCardRarityQuantity_Err
+    Select Case CardRarity
+        Case e_CardRarity.Bronce
+            GetCardRarityQuantity = CLng(SvrConfig.GetValue("CardBronceQuantity"))
+        Case e_CardRarity.Silver
+            GetCardRarityQuantity = CLng(SvrConfig.GetValue("CardSilverQuantity"))
+        Case e_CardRarity.gold
+            GetCardRarityQuantity = CLng(SvrConfig.GetValue("CardGoldQuantity"))
+        Case Else
+            GetCardRarityQuantity = 0
+    End Select
+    Exit Function
 
-Public Function HasUserCollectedCard(ByVal UserIndex As Integer, ByVal CardIndex As Integer) As Boolean
-    If CardIndex < 1 Or CardIndex > MAX_COLLECTIBLE_CARDS_QUANTITY_SIZE Then
-        HasUserCollectedCard = False
-        Exit Function
-    End If
-    
-    HasUserCollectedCard = (UserList(UserIndex).AccountCollectibleCardQuantities(CardIndex) > 0)
+GetCardRarityQuantity_Err:
+    Call TraceError(Err.Number, Err.Description, "ModCollectibleCards.GetCardRarityQuantity", Erl)
+    GetCardRarityQuantity = 0
 End Function
 
 Public Function GetUserCardQuantity(ByVal UserIndex As Integer, ByVal CardIndex As Integer) As Byte

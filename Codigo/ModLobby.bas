@@ -142,6 +142,10 @@ Public GlobalLobbyIndex         As Integer
 ' went stale (CTF stomp, ghost lobby, /PARTICIPAR misrouted). The active public event
 ' type is now DERIVED from the live structures (see ActiveEventType).
 Public Const NO_ACTIVE_EVENT As Integer = -1
+' Merge oficial E5-9 (rescued from 3cdfc73a): event setup limits and the "no requester" index (automatic events).
+Public Const MAX_EVENT_PLAYERS As Integer = 48
+Public Const MAX_EVENT_LEVEL   As Integer = 47
+Public Const EVENT_NO_USER     As Integer = 0
 Const LobbyCount = 200
 Public LobbyList(0 To LobbyCount) As t_Lobby
 Private AvailableLobby            As t_IndexHeap
@@ -1309,13 +1313,27 @@ Public Function GetOpenLobbyList(ByRef IdList() As Integer) As Integer
     GetOpenLobbyList = OpenCount
 End Function
 
-Public Function ValidateLobbySettings(ByRef LobbySettings As t_NewScenearioSettings)
-    If LobbySettings.MinLevel < 1 Or LobbySettings.MaxLevel > 47 Then
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_LOBBY_INVALID_LEVEL_RANGE, "", e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+' Merge oficial E5-9 (rescued from 3cdfc73a): a rejected event setup is told to the GM who asked for it, not
+' broadcast to every player online. Automatic events (no requester) only leave a log line.
+Public Sub NotifyEventSetupError(ByVal UserIndex As Integer, ByVal MessageId As Integer)
+    On Error GoTo NotifyEventSetupError_Err
+    If UserIndex = EVENT_NO_USER Then
+        Call LogError("Event setup rejected (automatic event), message " & MessageId & ".")
+        Exit Sub
+    End If
+    Call WriteLocaleMsg(UserIndex, MessageId, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
+    Exit Sub
+NotifyEventSetupError_Err:
+    Call TraceError(Err.Number, Err.Description, "ModLobby.NotifyEventSetupError", Erl)
+End Sub
+
+Public Function ValidateLobbySettings(ByVal RequesterIndex As Integer, ByRef LobbySettings As t_NewScenearioSettings) As Boolean
+    If LobbySettings.MinLevel < 1 Or LobbySettings.MaxLevel > MAX_EVENT_LEVEL Then
+        Call NotifyEventSetupError(RequesterIndex, MSG_LOBBY_INVALID_LEVEL_RANGE)
         Exit Function
     End If
     If LobbySettings.MinLevel > LobbySettings.MaxLevel Then
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_LOBBY_MIN_LEVEL_GREATER_THAN_MAX, "", e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+        Call NotifyEventSetupError(RequesterIndex, MSG_LOBBY_MIN_LEVEL_GREATER_THAN_MAX)
         Exit Function
     End If
     ' Plan 05.002 ola 1: el cliente arma /CREAREVENTO LOBBY con MinPlayers=0 y el evento
@@ -1355,7 +1373,7 @@ ActiveEventType_Err:
     ActiveEventType = NO_ACTIVE_EVENT
 End Function
 
-Public Function CreatePublicEvent(ByRef LobbySettings As t_NewScenearioSettings, Optional ByRef FailReason As String) As Boolean
+Public Function CreatePublicEvent(ByRef LobbySettings As t_NewScenearioSettings, Optional ByRef FailReason As String, Optional ByVal RequesterIndex As Integer = EVENT_NO_USER) As Boolean
     ' Plan 05.002 wave 8: this was a Sub returning NOTHING, with several early exits. The
     ' auto event scheduler marked the day as done on the next line no matter what, so a failed
     ' creation cost the whole day's auto event, silently. It now returns success and, through
@@ -1364,12 +1382,14 @@ Public Function CreatePublicEvent(ByRef LobbySettings As t_NewScenearioSettings,
     ' The other call site (initEventLobby -> GM /CREAREVENTO path) is NOT touched: it keeps
     ' 'Call CreatePublicEvent(LobbySettings)'. VB6 discards the return value of a Function
     ' called with Call, and the second parameter is Optional.
+    ' Merge oficial E5-9 (rescued from 3cdfc73a): RequesterIndex is the GM who asked (EVENT_NO_USER for the automatic
+    ' scheduler); setup errors go only to that GM instead of to every player online.
     ' R3: validar ANTES de reservar el lobby (GetAvailableLobby lo consume); si no, fuga de lobby
     If m_Cerrando Then
         FailReason = "the server is closing, no events are created."
         Exit Function
     End If
-    If Not ValidateLobbySettings(LobbySettings) Then
+    If Not ValidateLobbySettings(RequesterIndex, LobbySettings) Then
         FailReason = "invalid settings for type " & LobbySettings.ScenearioType & " (levels " & LobbySettings.MinLevel & "-" & LobbySettings.MaxLevel & ", players " & LobbySettings.MinPlayers & "-" & LobbySettings.MaxPlayers & ")."
         Exit Function
     End If
@@ -1377,7 +1397,7 @@ Public Function CreatePublicEvent(ByRef LobbySettings As t_NewScenearioSettings,
     ' capacity <= 48, level range). They run BEFORE reserving the lobby, like ValidateLobbySettings,
     ' so invalid settings never leak a pool slot.
     If LobbySettings.ScenearioType = e_EventType.CaptureTheFlag Then
-        If Not HandleIniciarCaptura(LobbySettings) Then
+        If Not HandleIniciarCaptura(RequesterIndex, LobbySettings) Then
             FailReason = "Capture the Flag settings rejected (fee " & LobbySettings.InscriptionFee & ", capacity " & LobbySettings.MaxPlayers & ", levels " & LobbySettings.MinLevel & "-" & LobbySettings.MaxLevel & ")."
             Exit Function
         End If
@@ -1441,7 +1461,7 @@ Public Sub initEventLobby(ByVal UserIndex As Integer, ByVal eventType As Integer
     ' Plan 27.001 (05.002 wave 4): the CTF has no branch of its own any more. It is an engine
     ' scenario, so it enters through CreatePublicEvent and inherits the lobby (participants,
     ' charge, refund, state, disconnections).
-    Call CreatePublicEvent(LobbySettings)
+    Call CreatePublicEvent(LobbySettings, , UserIndex)
 End Sub
 
 ' B3 (plan 2026-11-24): called by every path that saves the users and then closes the process, BEFORE

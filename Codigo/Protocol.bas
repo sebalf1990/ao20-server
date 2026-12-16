@@ -3132,17 +3132,20 @@ Private Sub HandleCraftCarpenter(ByVal UserIndex As Integer)
     Item = reader.ReadInt16()
     Dim Cantidad As Long
     Cantidad = reader.ReadInt32()
-    If Item = 0 Then Exit Sub
-    'Valido que haya puesto una cantidad > 0
-    If Cantidad > 0 Then
-        UserList(UserIndex).Counters.Trabajando = UserList(UserIndex).Counters.Trabajando + 1
-        UserList(UserIndex).Trabajo.TargetSkill = e_Skill.Carpinteria
-        UserList(UserIndex).Trabajo.Cantidad = Cantidad
-        UserList(UserIndex).Trabajo.Item = Item
-        Call WriteMacroTrabajoToggle(UserIndex, True)
-    Else
-    End If
-    '106         Call CarpinteroConstruirItem(UserIndex, Item, Cantidad)
+    ' Merge oficial E5-9 (rescued from 0a97dbf7): the payload is read whole first. Then the item has to
+    ' exist and be in the carpentry list, the amount has to be positive and the order is capped. Before,
+    ' an invalid index started a macro that raised an error on every tick of the server timer.
+    If Item < 1 Or Item > UBound(ObjData) Then Exit Sub
+    If Cantidad < 1 Then Exit Sub
+    If Not PuedeConstruirCarpintero(Item) Then Exit Sub
+    If Cantidad > CARPENTRY_MAX_ORDER_AMOUNT Then Cantidad = CARPENTRY_MAX_ORDER_AMOUNT
+    With UserList(UserIndex)
+        .Counters.Trabajando = .Counters.Trabajando + 1
+        .Trabajo.TargetSkill = e_Skill.Carpinteria
+        .Trabajo.Cantidad = Cantidad
+        .Trabajo.Item = Item
+    End With
+    Call WriteMacroTrabajoToggle(UserIndex, True)
     Exit Sub
 HandleCraftCarpenter_Err:
     Call TraceError(Err.Number, Err.Description, "Protocol.HandleCraftCarpenter", Erl)

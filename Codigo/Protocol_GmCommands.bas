@@ -4073,8 +4073,12 @@ Public Sub HandleCancelarEvento(ByVal UserIndex As Integer)
         Call CancelLobby(LobbyList(GlobalLobbyIndex))
         If LobbyList(GlobalLobbyIndex).Scenario Is Nothing Then Call ReleaseLobby(GlobalLobbyIndex)
         Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_EVENTOS_EVENTO_SIDO_CANCELADO, vbNullString, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)) 'Msg1738=Eventos» El evento ha sido cancelado.
+        ' Merge oficial E5-9 (rescued from 3cdfc73a): the cancel leaves a GM log entry.
+        Call LogGM(GetUserRealName(UserIndex), "Cancelo el evento publico del lobby " & GlobalLobbyIndex & ".")
     Else
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_NO_ENCONTRO_NINGUN_EVENTO_ACTIVO, vbNullString, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)) 'Msg1739=No se encontró ningún evento activo.
+        ' Merge oficial E5-9 (rescued from 3cdfc73a): "no active event" goes to the GM who typed the command, not to everyone.
+        'Msg1739=No se encontró ningún evento activo.
+        Call WriteLocaleMsg(UserIndex, MSG_NO_ENCONTRO_NINGUN_EVENTO_ACTIVO, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos)
     End If
     Exit Sub
 ErrHandler:
@@ -4165,27 +4169,40 @@ End Sub
 ' engine scenario (CreatePublicEvent -> lobby -> ScenarioCaptureTheFlag). This stays only as the
 ' mode's own settings validator, which CreatePublicEvent runs BEFORE reserving the lobby slot.
 ' Returns True if the settings are usable.
-Public Function HandleIniciarCaptura(EventSettings As t_NewScenearioSettings) As Boolean
+' Merge oficial E5-9 (rescued from 3cdfc73a): errors go only to the requesting GM (NotifyEventSetupError), and the
+' capacity is made even so the two teams can always be the same size.
+Public Function HandleIniciarCaptura(ByVal RequesterIndex As Integer, EventSettings As t_NewScenearioSettings) As Boolean
     On Error GoTo ErrHandler
     HandleIniciarCaptura = False
     'El precio no puede ser negativo
     If EventSettings.InscriptionFee < 0 Then
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_CAPTURE_INVALID_INSCRIPTION_FEE, "", e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+        Call NotifyEventSetupError(RequesterIndex, MSG_CAPTURE_INVALID_INSCRIPTION_FEE)
         Exit Function
     End If
-    'Permito un máximo de 48 participantes
-    If EventSettings.MaxPlayers > 48 Then 'Leer de una variable de configuración
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_CAPTURE_MAX_PLAYERS_EXCEEDED, "", e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+    'Permito un máximo de MAX_EVENT_PLAYERS participantes
+    If EventSettings.MaxPlayers > MAX_EVENT_PLAYERS Then
+        Call NotifyEventSetupError(RequesterIndex, MSG_CAPTURE_MAX_PLAYERS_EXCEEDED)
         Exit Function
     End If
-    If EventSettings.MinLevel < 1 Or EventSettings.MinLevel > 47 Then
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_CAPTURE_INVALID_MIN_LEVEL, "", e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+    If EventSettings.MinLevel < 1 Or EventSettings.MinLevel > MAX_EVENT_LEVEL Then
+        Call NotifyEventSetupError(RequesterIndex, MSG_CAPTURE_INVALID_MIN_LEVEL)
         Exit Function
     End If
     If EventSettings.MinLevel > EventSettings.MaxLevel Then
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MSG_CAPTURE_MIN_LEVEL_GREATER_THAN_MAX, "", e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+        Call NotifyEventSetupError(RequesterIndex, MSG_CAPTURE_MIN_LEVEL_GREATER_THAN_MAX)
         Exit Function
     End If
+    ' Two teams of the same size: an odd capacity goes down to the even number below it (minimum 2)
+    ' and the minimum to start never goes over the capacity.
+    If EventSettings.MaxPlayers Mod 2 <> 0 Then
+        EventSettings.MaxPlayers = EventSettings.MaxPlayers - 1
+        If EventSettings.MaxPlayers < 2 Then EventSettings.MaxPlayers = 2
+        If RequesterIndex <> EVENT_NO_USER Then
+            'Msg2375=Captura de bandera: cupo ajustado a ¬1 (tiene que ser par).
+            Call WriteLocaleMsg(RequesterIndex, MSG_CTF_CAPACITY_ADJUSTED_EVEN, e_TextChannel.TEXTCHANNEL_SERVER_STAFF, e_FontTypeNames.FONTTYPE_INFO, CStr(EventSettings.MaxPlayers))
+        End If
+    End If
+    If EventSettings.MinPlayers > EventSettings.MaxPlayers Then EventSettings.MinPlayers = EventSettings.MaxPlayers
     HandleIniciarCaptura = True
     Exit Function
 ErrHandler:

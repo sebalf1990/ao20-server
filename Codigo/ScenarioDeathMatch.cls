@@ -39,6 +39,9 @@ Attribute VB_Exposed = False
 '
 Option Explicit
 Const configPath = "../dat/Scenarios/DeathMatch.ini"
+' Merge oficial E5-9 (rescued from 3cdfc73a): the fight area grows with the players but never past the map edge.
+Private Const ARENA_CENTER        As Integer = 50
+Private Const ARENA_MAX_HALF_SIZE As Integer = 45
 Implements IBaseScenario
 
 Private Type t_SpawnItems
@@ -164,10 +167,11 @@ End Sub
 Private Sub UpdateFightAreaForPlayerCount()
     Dim Size As Integer
     Size = MinArenaSize + LobbyList(LobbyIndex).RegisteredPlayers * PlayerAreaIncreaseModifier
-    FightAreaTopLeft.x = 50 - Size
-    FightAreaTopLeft.y = 50 - Size
-    FightAreaBottomRight.x = 50 + Size
-    FightAreaBottomRight.y = 50 + Size
+    If Size > ARENA_MAX_HALF_SIZE Then Size = ARENA_MAX_HALF_SIZE
+    FightAreaTopLeft.x = ARENA_CENTER - Size
+    FightAreaTopLeft.y = ARENA_CENTER - Size
+    FightAreaBottomRight.x = ARENA_CENTER + Size
+    FightAreaBottomRight.y = ARENA_CENTER + Size
 End Sub
 
 Private Sub AddItemToUser(ByVal UserIndex As Integer, ByVal ItemId As Integer, ByVal ItemCount As Integer)
@@ -177,6 +181,8 @@ Private Sub AddItemToUser(ByVal UserIndex As Integer, ByVal ItemId As Integer, B
             If .invent.Object(Slot).ObjIndex = 0 Then
                 .invent.Object(Slot).ObjIndex = ItemId
                 .invent.Object(Slot).amount = ItemCount
+                ' Merge oficial E5-9 (rescued from 3cdfc73a): filling an empty slot counts as one more item (the count drifted down).
+                .invent.NroItems = .invent.NroItems + 1
                 Exit Sub
             End If
         Next Slot

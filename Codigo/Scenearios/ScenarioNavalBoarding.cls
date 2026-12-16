@@ -45,6 +45,8 @@ Const TopMapNumber = 0
 Const CargoMapNumber = 1
 Const CannonSpell = 256
 Const ShieldEffectIndex = 60
+' Merge oficial E5-9 (rescued from 3cdfc73a): safety cap for the NPC cleanup loop at the end of the match.
+Const MAX_NPC_CLEANUP = 500
 
 Private Type t_Waypoint
     PosX As Byte
@@ -140,6 +142,7 @@ Dim RespawnManaPotAmount As Integer
 Dim RespawnHPPotAmount   As Integer
 Dim Winner               As Integer
 Dim LobbyIndex           As Integer
+Dim m_Closed             As Boolean
 
 Friend Sub Class_Initialize()
     On Error GoTo NavalBoarding_Initialize_Err:
@@ -320,6 +323,8 @@ Private Sub AddItemToUser(ByVal UserIndex As Integer, ByVal ItemId As Integer, B
                 .invent.Object(Slot).ObjIndex = ItemId
                 .invent.Object(Slot).amount = ItemCount
                 .invent.Object(Slot).ElementalTags = e_ElementalTags.Normal
+                ' Merge oficial E5-9 (rescued from 3cdfc73a): filling an empty slot counts as one more item (the count drifted down).
+                .invent.NroItems = .invent.NroItems + 1
                 Exit Sub
             End If
         Next Slot
@@ -358,6 +363,13 @@ End Sub
 
 Private Sub CloseScenario()
     On Error GoTo CloseScenario_Err:
+    ' Merge oficial E5-9 (rescued from 3cdfc73a): same double-close guard the DeathMatch has (it released the lobby
+    ' and the instances twice).
+    If m_Closed Then
+        Call LogInfoServidor("NavalBoarding: CloseScenario called but the scenario was already closed")
+        Exit Sub
+    End If
+    m_Closed = True
     Call ModLobby.ReturnAllPlayers(LobbyList(LobbyIndex))
     Set LobbyList(LobbyIndex).Scenario = Nothing
     Call ModLobby.UpdateLobbyState(LobbyList(LobbyIndex), e_LobbyState.UnInitilized)
@@ -640,6 +652,8 @@ Public Sub IBaseScenario_OnUserDisconnected(ByVal UserIndex As Integer)
             Next i
         End If
     End With
+    ' Merge oficial E5-9 (rescued from 3cdfc73a): the index can be taken by another player; it must not keep the loot entry.
+    If UserLoot.Exists(UserIndex) Then Call UserLoot.Remove(UserIndex)
     Call RemoveForbiddenItems(UserIndex)
 End Sub
 
@@ -712,9 +726,16 @@ Private Sub MatchCompleted()
     MapInfo(MapNumbers(0)).SafeFightMap = False
     MapInfo(MapNumbers(1)).SafeFightMap = False
     Dim NpcIndex As Integer
+    Dim RemovedNpcs As Integer
     Do While ModAreas.ConnGroups(MapNumbers(0)).RegisteredNpc > 0
         NpcIndex = ModAreas.ConnGroups(MapNumbers(0)).NpcForAi(0)
         Call QuitarNPC(NpcIndex, eClearHunt)
+        ' Merge oficial E5-9 (rescued from 3cdfc73a): if an NPC does not leave the list the loop never ended (server hang).
+        RemovedNpcs = RemovedNpcs + 1
+        If RemovedNpcs > MAX_NPC_CLEANUP Then
+            Call LogError("NavalBoarding: NPC cleanup cut, " & ModAreas.ConnGroups(MapNumbers(0)).RegisteredNpc & " left.")
+            Exit Do
+        End If
     Loop
 End Sub
 
@@ -854,26 +875,29 @@ Private Function GetClosestWp(ByRef Npc As t_Npc, ByRef Waypoints() As t_Waypoin
 End Function
 
 Public Sub IBaseScenario_GetNextWaypointForNpc(ByVal NpcIndex As Integer, ByRef PosX As Integer, ByRef PosY As Integer)
-    With NpcList(NpcIndex)
-        Dim TargetWp As Byte
-        If .flags.team = 1 Then
-            TargetWp = GetClosestWp(NpcList(NpcIndex), Team1Waypoints)
-            If TargetWp <= 0 Then
-                PosX = NpcList(NpcIndex).pos.x
-                PosY = NpcList(NpcIndex).pos.y
-            End If
+    ' Merge oficial E5-9 (rescued from 3cdfc73a): with no waypoint found the NPC stays where it is. Before, the
+    ' "<= 0" branch was overwritten on the next line by Waypoints(0), and the Byte variable
+    ' could not hold the -1 GetClosestWp may return.
+    On Error GoTo GetNextWaypointForNpc_Err
+    Dim TargetWp As Integer
+    PosX = NpcList(NpcIndex).pos.x
+    PosY = NpcList(NpcIndex).pos.y
+    If NpcList(NpcIndex).flags.team = 1 Then
+        TargetWp = GetClosestWp(NpcList(NpcIndex), Team1Waypoints)
+        If TargetWp > 0 Then
             PosX = Team1Waypoints(TargetWp).PosX
             PosY = Team1Waypoints(TargetWp).PosY
-        ElseIf .flags.team = 2 Then
-            TargetWp = GetClosestWp(NpcList(NpcIndex), Team2Waypoints)
-            If TargetWp <= 0 Then
-                PosX = NpcList(NpcIndex).pos.x
-                PosY = NpcList(NpcIndex).pos.y
-            End If
+        End If
+    ElseIf NpcList(NpcIndex).flags.team = 2 Then
+        TargetWp = GetClosestWp(NpcList(NpcIndex), Team2Waypoints)
+        If TargetWp > 0 Then
             PosX = Team2Waypoints(TargetWp).PosX
             PosY = Team2Waypoints(TargetWp).PosY
         End If
-    End With
+    End If
+    Exit Sub
+GetNextWaypointForNpc_Err:
+    Call TraceError(Err.Number, Err.Description, "NavalBoarding.GetNextWaypointForNpc", Erl)
 End Sub
 
 Public Function GetOposingFaction(ByVal team As Integer) As Integer
@@ -1231,6 +1255,8 @@ Sub RefillPotions(ByVal UserIndex As Integer)
                     .invent.Object(LastSlot).ObjIndex = ManaPotId
                     .invent.Object(LastSlot).amount = FillBluePots
                     .invent.Object(LastSlot).elementalTags = 0
+                    ' Merge oficial E5-9 (rescued from 3cdfc73a): one more item in the inventory count.
+                    .invent.NroItems = .invent.NroItems + 1
                     FillBluePots = 0
                     Exit For
                 End If
@@ -1242,6 +1268,7 @@ Sub RefillPotions(ByVal UserIndex As Integer)
                     .invent.Object(LastSlot).ObjIndex = HpPotId
                     .invent.Object(LastSlot).amount = FillRedPots
                     .invent.Object(LastSlot).elementalTags = 0
+                    .invent.NroItems = .invent.NroItems + 1
                     FillRedPots = 0
                     Exit For
                 End If
@@ -1252,10 +1279,17 @@ Sub RefillPotions(ByVal UserIndex As Integer)
 End Sub
 
 Sub GiveRewards()
-    Dim Team1    As String
-    Dim Team2    As String
-    Dim Reward   As Long
-    Dim TeamSize As Integer
+    ' Merge oficial E5-9 (rescued from 3cdfc73a, owner decision 2026-12-16): on a tie, or when the
+    ' winning team has nobody connected, the prize is split among ALL the participants still
+    ' connected (before, nobody was paid). A disconnected participant gets nothing. Integer division:
+    ' the remainder stays in the pool, so no gold is created. Nobody connected -> nobody paid, logged.
+    On Error GoTo GiveRewards_Err
+    Dim Team1          As String
+    Dim Team2          As String
+    Dim Reward         As Long
+    Dim TeamSize       As Integer
+    Dim ConnectedCount As Integer
+    Dim RewardAll      As Boolean
     If LobbyList(LobbyIndex).AvailableInscriptionMoney > 0 Then
         LobbyList(LobbyIndex).AvailableInscriptionMoney = LobbyList(LobbyIndex).AvailableInscriptionMoney * 0.95
     End If
@@ -1267,36 +1301,48 @@ Sub GiveRewards()
             ElseIf LobbyList(LobbyIndex).Players(i).team = 2 Then
                 Team2 = Team2 & UserList(LobbyList(LobbyIndex).Players(i).User.ArrayIndex).name & " "
             End If
+            ConnectedCount = ConnectedCount + 1
             If LobbyList(LobbyIndex).Players(i).team = Winner Then
                 TeamSize = TeamSize + 1
             End If
         End If
     Next i
+    RewardAll = (Winner <= 0 Or TeamSize = 0)
     ' Plan 05.002 wave 5: TeamSize can be 0 (a tie -> Winner = -1, or a winning team with no
     ' valid players) and neither GiveRewards nor MatchCompleted nor Update has a handler: the
     ' error 11 left the lobby stuck in InProgress. Also `/` rounds to even and UP, so the last
     ' winner could find the pool short.
-    If LobbyList(LobbyIndex).AvailableInscriptionMoney > 0 And TeamSize > 0 Then
-        Reward = LobbyList(LobbyIndex).AvailableInscriptionMoney \ TeamSize
-    End If
-    For i = 0 To LobbyList(LobbyIndex).RegisteredPlayers - 1
-        If IsValidUserRef(LobbyList(LobbyIndex).Players(i).User) Then
-            If LobbyList(LobbyIndex).Players(i).team = Winner Then
-                Call GiveGoldToPlayer(LobbyList(LobbyIndex), i, Reward)
+    If LobbyList(LobbyIndex).AvailableInscriptionMoney > 0 Then
+        If RewardAll Then
+            If ConnectedCount > 0 Then
+                Reward = LobbyList(LobbyIndex).AvailableInscriptionMoney \ ConnectedCount
+            Else
+                Call LogError("NavalBoarding.GiveRewards: nobody connected at the end of the match, prize of " & LobbyList(LobbyIndex).AvailableInscriptionMoney & " not paid (lobby " & LobbyIndex & ").")
             End If
+        Else
+            Reward = LobbyList(LobbyIndex).AvailableInscriptionMoney \ TeamSize
         End If
-    Next i
-    If Winner = -1 Then
-        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleEvenBroadcast, Team1 & "¬" & Team2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-    ElseIf Winner = 1 Then
+    End If
+    If Reward > 0 Then
+        For i = 0 To LobbyList(LobbyIndex).RegisteredPlayers - 1
+            If IsValidUserRef(LobbyList(LobbyIndex).Players(i).User) Then
+                If RewardAll Or LobbyList(LobbyIndex).Players(i).team = Winner Then
+                    Call GiveGoldToPlayer(LobbyList(LobbyIndex), i, Reward)
+                End If
+            End If
+        Next i
+    End If
+    If Winner = 1 Then
         Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleWinBroadcast, Team1 & "¬" & Team2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-        If Reward > 0 Then
-            Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleRewardBroadcast, Reward, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-        End If
     ElseIf Winner = 2 Then
         Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleWinBroadcast, Team2 & "¬" & Team1, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-        If Reward > 0 Then
-            Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleRewardBroadcast, Reward, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
-        End If
+    Else
+        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleEvenBroadcast, Team1 & "¬" & Team2, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
     End If
+    If Reward > 0 Then
+        Call SendData(SendTarget.ToAll, 0, PrepareMessageLocaleMsg(MsgNavalBattleRewardBroadcast, Reward, e_TextChannel.TEXTCHANNEL_EVENT, e_FontTypeNames.FONTTYPE_New_Eventos))
+    End If
+    Exit Sub
+GiveRewards_Err:
+    Call TraceError(Err.Number, Err.Description, "NavalBoarding.GiveRewards", Erl)
 End Sub
