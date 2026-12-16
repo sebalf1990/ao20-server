@@ -16,6 +16,7 @@ Public Const CAMPFIRE_COAL_MS                   As Long = 60000     ' 1 minuto p
 Public Const CAMPFIRE_PANEL_MAX_DISTANCE        As Integer = 2
 Public Const COOK_MIN_UNIT_MS                   As Long = 1000
 Public Const COOK_MAX_TOTAL                     As Integer = 10000
+Public Const COOK_MAX_START_OFFSET_MS          As Long = 2000000000   ' tope del corrimiento del inicio (cabe en un Long)
 
 Public CookedObjByRawObj()   As Integer
 Public CookSecondsByRawObj() As Long
@@ -269,7 +270,11 @@ Public Sub CookAtOpenCampfire(ByVal UserIndex As Integer, ByVal inventorySlot As
             If cookAmount < 1 Then Exit Sub
             ' Si todo lo anterior ya estaba listo, las nuevas unidades empiezan ahora
             If GetCookingReadyCount(UserIndex) >= .flags.CookingTotal Then
-                .flags.CookingStartTick = AddMod32(GetTickCountRaw(), -(CLng(.flags.CookingTotal) * .flags.CookingUnitMs))
+                ' En Double y acotado: CookingTotal (hasta 10000) por CookingUnitMs desborda un Long con unidades > 214 s.
+                Dim startOffsetMs As Double
+                startOffsetMs = CDbl(.flags.CookingTotal) * .flags.CookingUnitMs
+                If startOffsetMs > COOK_MAX_START_OFFSET_MS Then startOffsetMs = COOK_MAX_START_OFFSET_MS
+                .flags.CookingStartTick = AddMod32(GetTickCountRaw(), -CLng(startOffsetMs))
             End If
             .flags.CookingTotal = .flags.CookingTotal + cookAmount
         Else
@@ -301,18 +306,18 @@ Public Sub RetrieveCookedFood(ByVal UserIndex As Integer)
     Call CheckCookingLost(UserIndex)
     With UserList(UserIndex).flags
         If .CookingTotal = 0 Then
-            ' Msg2320=Todavía no hay comida lista.
+            ' Msg2339=Todavía no hay comida lista.
             Call WriteLocaleMsg(UserIndex, MSG_CAMPFIRE_NOTHING_READY, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
             Exit Sub
         End If
         If .CookingCampfireId <> m_Campfires(campfireIndex).campfireId Then
-            ' Msg2325=Tu comida se está cocinando en otra fogata.
+            ' Msg2344=Tu comida se está cocinando en otra fogata.
             Call WriteLocaleMsg(UserIndex, MSG_CAMPFIRE_COOKING_ELSEWHERE, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
             Exit Sub
         End If
         readyAmount = GetCookingReadyCount(UserIndex) - .CookingRetrieved
         If readyAmount <= 0 Then
-            ' Msg2320=Todavía no hay comida lista.
+            ' Msg2339=Todavía no hay comida lista.
             Call WriteLocaleMsg(UserIndex, MSG_CAMPFIRE_NOTHING_READY, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
             Exit Sub
         End If
@@ -377,7 +382,7 @@ Public Sub AddCoalToOpenCampfire(ByVal UserIndex As Integer, ByVal inventorySlot
     campfireIndex = GetValidOpenCampfireIndex(UserIndex)
     If campfireIndex = 0 Then Exit Sub
     If m_Campfires(campfireIndex).RainScheduled Then
-        ' Msg2323=La lluvia está apagando la fogata, el carbón no sirve.
+        ' Msg2342=La lluvia está apagando la fogata, el carbón no sirve.
         Call WriteLocaleMsg(UserIndex, MSG_CAMPFIRE_RAIN_NO_FUEL, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
         Exit Sub
     End If
@@ -390,7 +395,7 @@ Public Sub AddCoalToOpenCampfire(ByVal UserIndex As Integer, ByVal inventorySlot
     remainingMs = GetCampfireRemainingMs(campfireIndex)
     maxCoalAllowed = Int((CAMPFIRE_MAX_DURATION_MS - remainingMs) / CAMPFIRE_COAL_MS)
     If maxCoalAllowed <= 0 Then
-        ' Msg2322=La fogata no puede arder más tiempo.
+        ' Msg2341=La fogata no puede arder más tiempo.
         Call WriteLocaleMsg(UserIndex, MSG_CAMPFIRE_FUEL_MAX, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
         Exit Sub
     End If
@@ -412,7 +417,7 @@ Public Sub ExtinguishOpenCampfire(ByVal UserIndex As Integer)
     Call EraseCampfireObject(m_Campfires(campfireIndex).map, m_Campfires(campfireIndex).X, m_Campfires(campfireIndex).Y)
     Call RemoveCampfireEntry(campfireIndex)
     UserList(UserIndex).flags.OpenCampfireId = 0
-    ' Msg2321=Apagaste la fogata.
+    ' Msg2340=Apagaste la fogata.
     Call WriteLocaleMsg(UserIndex, MSG_CAMPFIRE_EXTINGUISHED, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_INFO)
     Exit Sub
 ExtinguishOpenCampfire_Err:
@@ -425,7 +430,7 @@ Private Function GetValidOpenCampfireIndex(ByVal UserIndex As Integer) As Intege
     If UserList(UserIndex).flags.Muerto = 1 Then Exit Function
     campfireIndex = FindCampfireIndexById(UserList(UserIndex).flags.OpenCampfireId)
     If campfireIndex = 0 Then
-        ' Msg2324=La fogata ya no está encendida.
+        ' Msg2343=La fogata ya no está encendida.
         Call WriteLocaleMsg(UserIndex, MSG_CAMPFIRE_NOT_LIT, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
         Exit Function
     End If
@@ -496,7 +501,7 @@ Private Sub CheckCookingLost(ByVal UserIndex As Integer)
     If UserList(UserIndex).flags.CookingTotal = 0 Then Exit Sub
     If FindCampfireIndexById(UserList(UserIndex).flags.CookingCampfireId) > 0 Then Exit Sub
     Call ClearCooking(UserIndex)
-    ' Msg2317=Tu comida se perdió porque la fogata se apagó.
+    ' Msg2336=Tu comida se perdió porque la fogata se apagó.
     Call WriteLocaleMsg(UserIndex, MSG_CAMPFIRE_COOK_LOST, e_TextChannel.TEXTCHANNEL_SYSTEM, e_FontTypeNames.FONTTYPE_New_Naranja)
     Exit Sub
 CheckCookingLost_Err:
@@ -561,4 +566,3 @@ Private Sub SendCampfireState(ByVal UserIndex As Integer, ByVal campfireIndex As
 SendCampfireState_Err:
     Call TraceError(Err.Number, Err.Description, "modCampfires.SendCampfireState", Erl)
 End Sub
-
