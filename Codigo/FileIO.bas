@@ -3451,6 +3451,15 @@ Sub LoadGuildsConfig()
     GuildsIni.Initialize DatPath & "Clanes.dat"
     
     Dim i As Long
+    
+    'Cantidad máxima de niveles de clan (debe leerse antes que todo lo demás)
+    Dim configuredMaxLevel As Double
+    configuredMaxLevel = Fix(val(GuildsIni.GetValue("GUILDLEVELS", "MaxGuildLevel", "7")))
+    If configuredMaxLevel < 1 Or configuredMaxLevel > 254 Then configuredMaxLevel = 7
+    MAX_LEVEL_GUILD = CByte(configuredMaxLevel)
+    ReDim ExpLevelUpGuild(1 To MAX_LEVEL_GUILD)
+    ReDim MembersByLevel(1 To MAX_LEVEL_GUILD)
+    ReDim PriceAcceptMemberGuild(1 To MAX_LEVEL_GUILD)
 
     'Experiencia de niveles de clan
     For i = 1 To MAX_LEVEL_GUILD

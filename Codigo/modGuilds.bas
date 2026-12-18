@@ -57,14 +57,14 @@ Public Enum e_RELACIONES_GUILD
     ALIADOS = 1
 End Enum
 
-Public Const MAX_LEVEL_GUILD As Byte = 7
-Public ExpLevelUpGuild(1 To MAX_LEVEL_GUILD) As Long
-Public MembersByLevel(1 To MAX_LEVEL_GUILD) As Byte
+Public MAX_LEVEL_GUILD As Byte
+Public ExpLevelUpGuild() As Long
+Public MembersByLevel() As Byte
 Public RequiredGuildLevelCallSupport As Byte
 Public RequiredGuildLevelSeeInvisible As Byte
 Public RequiredGuildLevelSafe As Byte
 Public RequiredGuildLevelShowHPBar As Byte
-Public PriceAcceptMemberGuild(1 To MAX_LEVEL_GUILD) As Integer
+Public PriceAcceptMemberGuild() As Integer
 ' Plan 15.002 (Ola 2, C1/C2): precio en oro para fundar un clan, leido de
 ' Clanes.dat [GUILDFOUNDATION] PriceFoundGuild en FileIO.LoadGuildsConfig.
 ' Long (no Integer): el valor de dato es 1.000.000, se desborda un Integer de 16 bits.
