@@ -687,11 +687,9 @@ Public Sub FinalizarReto(ByVal Sala As Integer, ByVal TiempoAgotado As Boolean)
         Dim i As Integer, tUser As t_UserReference, Equipo1 As String, Equipo2 As String
         Dim Presentes As Integer
         Dim LiberarSala As Boolean
-        ' Sa es el puntaje del equipo IZQUIERDO: 1 gano, 0.5 empate, 0 perdio.
+        ' Sa es el puntaje del equipo IZQUIERDO: 1 gano, 0 perdio.
         Dim Sa As Double
-        If .Puntaje = 0 Then
-            Sa = 0.5
-        ElseIf .Puntaje < 0 Then
+        If .Puntaje < 0 Then
             Sa = 1
         Else
             Sa = 0
@@ -701,7 +699,11 @@ Public Sub FinalizarReto(ByVal Sala As Integer, ByVal TiempoAgotado As Boolean)
         ' SalaLiberada arranca el reto que estaba esperando en la cola: el ReDim de
         ' IniciarReto pisaba .Jugadores y el rating terminaba cayendole a los jugadores del
         ' reto SIGUIENTE.
-        Call AplicarEloReto(Sala, Sa)
+        ' Como el oficial (1fa12989/41536cc9, `If .Rules.AppliesElo And .Puntaje <> 0`; dueno 2026-12-18 "deja las
+        ' desiciones como el oficial"): en empate el ELO no se mueve ni se avisa. Quien abandono ya pago en SaldarEloAbandono.
+        If .Puntaje <> 0 Then
+            Call AplicarEloReto(Sala, Sa)
+        End If
         Equipo1 = ArmarNombresEquipo(Sala, e_EquipoReto.Izquierda)
         Equipo2 = ArmarNombresEquipo(Sala, e_EquipoReto.Derecha)
         ' Empate
@@ -1150,8 +1152,8 @@ ErrHandler:
 End Sub
 
 ' Ported from 1fa12989: PuedeReto y PuedeRetoConMensaje unificadas en una sola regla; el mensaje es opcional segun
-' quien llama. Se conserva nuestro criterio de mapa (esCiudad, 6fe489a4; el oficial pide mapa seguro) y se suma el
-' chequeo de comercio al camino con mensaje (antes solo lo miraba PuedeReto).
+' quien llama. Mapa como el oficial (dueno 2026-12-18 "deja las desiciones como el oficial"): cualquier mapa seguro,
+' no solo ciudad (antes esCiudad, 6fe489a4). Se suma el chequeo de comercio al camino con mensaje.
 Public Function CanJoinChallenge(ByVal UserIndex As Integer, ByVal ShowMessage As Boolean) As Boolean
     On Error GoTo CanJoinChallenge_Err
     Dim messageId As Integer
@@ -1164,12 +1166,12 @@ Public Function CanJoinChallenge(ByVal UserIndex As Integer, ByVal ShowMessage A
             messageId = MSG_NO_PUEDES_ACCEDER_RETO_CONSULTA ' Msg1975=No puedes acceder a un reto si estás en consulta.
         ElseIf .flags.jugando_captura = 1 Then
             messageId = MSG_NO_PUEDES_JUGAR_RETO_ESTANDO_EVENTO ' Msg1976=No puedes jugar un reto estando en un evento.
-        ElseIf Not esCiudad(.pos.Map) Then
-            messageId = MSG_NO_PUEDES_PARTICIPAR_RETO_MAPA_INSEGURO ' Msg1977=No puedes participar de un reto en un mapa inseguro.
         ElseIf .flags.EnTorneo Then
             messageId = MSG_NO_PUEDES_IR_RETO_PARTICIPAS_TORNEO ' Msg1978=No puedes ir a un reto si participas de un torneo.
         ElseIf MapData(.pos.x, .pos.y, .pos.Map).trigger = CARCEL Then
             messageId = MSG_ENCARCELADO ' Msg1979=¡Estás encarcelado!
+        ElseIf MapInfo(.pos.Map).Seguro = 0 Then
+            messageId = MSG_NO_PUEDES_PARTICIPAR_RETO_MAPA_INSEGURO ' Msg1977=No puedes participar de un reto en un mapa inseguro.
         ElseIf .flags.Comerciando Then
             messageId = MSG_NO_PUEDES_REALIZAR_RETO_MOMENTO ' Msg1233=No puedes realizar un reto en este momento.
         End If
