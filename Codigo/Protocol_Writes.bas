@@ -4890,7 +4890,7 @@ Public Sub WriteGuildConfig(ByVal UserIndex As Integer)
     Call Writer.WriteInt8(RequiredGuildLevelShowHPBar)
     Call Writer.WriteInt8(MAX_LEVEL_GUILD)
     
-    Dim i As Byte
+    Dim i As Long
     For i = 1 To MAX_LEVEL_GUILD
         Call Writer.WriteInt8(MembersByLevel(i))
     Next i

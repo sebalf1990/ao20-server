@@ -3453,8 +3453,10 @@ Sub LoadGuildsConfig()
     Dim i As Long
     
     'Cantidad máxima de niveles de clan (debe leerse antes que todo lo demás)
-    MAX_LEVEL_GUILD = CByte(val(GuildsIni.GetValue("GUILDLEVELS", "MaxGuildLevel", "7")))
-    If MAX_LEVEL_GUILD < 1 Then MAX_LEVEL_GUILD = 7
+    Dim configuredMaxLevel As Double
+    configuredMaxLevel = Fix(val(GuildsIni.GetValue("GUILDLEVELS", "MaxGuildLevel", "7")))
+    If configuredMaxLevel < 1 Or configuredMaxLevel > 254 Then configuredMaxLevel = 7
+    MAX_LEVEL_GUILD = CByte(configuredMaxLevel)
     ReDim ExpLevelUpGuild(1 To MAX_LEVEL_GUILD)
     ReDim MembersByLevel(1 To MAX_LEVEL_GUILD)
     ReDim PriceAcceptMemberGuild(1 To MAX_LEVEL_GUILD)
