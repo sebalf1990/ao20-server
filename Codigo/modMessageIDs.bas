@@ -1677,3 +1677,11 @@ Public Const MSG_RAW_FOOD_MUST_COOK         As Integer = 2345
 Public Const MSG_CAMPFIRE_TOO_CLOSE         As Integer = 2346
 ' Merge oficial E5-9 review: CTF capacity rounded down to an even number (GM only). Text in Stage 7.
 Public Const MSG_CTF_CAPACITY_ADJUSTED_EVEN   As Integer = 2375
+' Merge oficial E5-10a (retos, 1fa12989 + 41536cc9): mismos ids que el oficial. Texts in Stage 7.
+Public Const MSG_RETO_SOLICITUD_VENCIDA             As Integer = 2363
+Public Const MSG_RETO_COLA_VENCIDA                  As Integer = 2364
+Public Const MSG_RETO_LISTA_INVALIDA                As Integer = 2365
+Public Const MSG_RETO_DESEMPATE_DANIO               As Integer = 2366
+Public Const MSG_RETO_DESEMPATE_ULTIMA_RONDA        As Integer = 2367
+Public Const MSG_RETO_DESEMPATE_EMPATE              As Integer = 2368
+Public Const MSG_RETO_ITEMS_RETENIDOS               As Integer = 2369

@@ -1180,7 +1180,22 @@ Public Enum e_NpcInfoMask
     Paralized = 64
     Inmovilized = 128
     Fighting = 256
+    Bruised = 512
+    BadlyWounded = 1024
+    Dying = 2048
 End Enum
+
+Public Const NPC_INFO_SKILL_EXACT_HP          As Integer = 75
+Public Const NPC_INFO_SKILL_PERCENT_HP        As Integer = 50
+Public Const NPC_INFO_SKILL_HP_STATUS         As Integer = 25
+Public Const NPC_INFO_SKILL_TIMERS            As Integer = 100
+Public Const NPC_HP_DYING_RATIO               As Single = 0.05
+Public Const NPC_HP_ALMOST_DEAD_RATIO         As Single = 0.1
+Public Const NPC_HP_SERIOUSLY_WOUNDED_RATIO   As Single = 0.25
+Public Const NPC_HP_BADLY_WOUNDED_RATIO       As Single = 0.4
+Public Const NPC_HP_WOUNDED_RATIO             As Single = 0.6
+Public Const NPC_HP_LIGHTLY_WOUNDED_RATIO     As Single = 0.8
+Public Const NPC_COUNTER_TICKS_PER_SECOND     As Single = 6.5
 
 Public Enum e_UsersInfoMask
     Newbie = 1
@@ -2417,6 +2432,8 @@ Public Type t_SolicitudReto
     Apuesta As Long
     PocionesMaximas As Integer
     CaenItems As Boolean
+    ' Ported from 1fa12989: momento en que se envio o entro a la cola (vencimientos de 2 y 5 minutos)
+    SentTick As Long
 End Type
 
 Public Enum e_EquipoReto
@@ -2433,18 +2450,35 @@ Public Enum e_FaseReto
     DepositoItems
 End Enum
 
+' Ported from 1fa12989: reglas de un combate en sala (apuesta, pociones, caida de items, rondas, ELO,
+' empate y anuncio). Reemplazan a Apuesta/PocionesMaximas/CaenItems de la sala.
+Public Type t_ChallengeRules
+    Bet            As Long
+    MaxPotions     As Integer
+    DropItems      As Boolean
+    MaxRounds      As Byte
+    WinsToWin      As Byte
+    AppliesElo     As Boolean
+    AllowsDraw     As Boolean
+    AnnounceResult As Boolean
+End Type
+
 Public Type t_SalaReto
     PosIzquierda As t_WorldPos
     PosDerecha As t_WorldPos
     Banquero As t_NpcReference
-    ' -----------------
     EnUso As Boolean
     Fase As e_FaseReto
     Ronda As Byte
     Puntaje As Integer
-    Apuesta As Long
-    PocionesMaximas As Integer
-    CaenItems As Boolean
+    Rules As t_ChallengeRules
+    ' Desempate por tiempo (1fa12989): ganador de la ultima ronda completa y rondas jugadas
+    LastRoundWinner As e_EquipoReto
+    RoundsPlayed As Byte
+    ' Items retenidos de quien abandono un reto con caida de items (1fa12989) y su equipo (41536cc9)
+    HeldItems() As t_Obj
+    HeldItemTeams() As e_EquipoReto
+    HeldItemCount As Integer
     TiempoRestante As Long
     TiempoItems As Integer
     TamañoEquipoIzq As Byte
@@ -3178,6 +3212,8 @@ Public Type t_UserFlags
     EquipoReto As e_EquipoReto
     AceptoReto As t_UserReference
     SolicitudReto As t_SolicitudReto
+    ' Ported from 1fa12989: dano real infligido a rivales en el reto actual (desempate por dano)
+    ChallengeDamageDealt As Long
     LastPos As t_WorldPos
     ReturnPos As t_WorldPos
     YaGuardo As Boolean
@@ -3854,6 +3890,12 @@ Public Type t_NpcInfoCache
     GiveEXPClan As Long
     Veneno As Integer
     AtaqueCola As Integer
+    ParticulaGolpe As Integer
+    ParticulaGolpeNorte As Integer
+    ParticulaGolpeSur As Integer
+    ParticulaGolpeEste As Integer
+    ParticulaGolpeOeste As Integer
+    ParticulaGolpeTime As Long
     Domable As Integer
     AttackableByEveryone As Integer
     MapEntryPrice As Long
@@ -4014,6 +4056,12 @@ Public Type t_Npc
     SoundClose As Integer
     Veneno As Byte
     AtaqueCola As Byte
+    ParticulaGolpe As Integer
+    ParticulaGolpeNorte As Integer
+    ParticulaGolpeSur As Integer
+    ParticulaGolpeEste As Integer
+    ParticulaGolpeOeste As Integer
+    ParticulaGolpeTime As Long
     pos As t_WorldPos 'Posicion
     Orig As t_WorldPos
     Movement As e_TipoAI
