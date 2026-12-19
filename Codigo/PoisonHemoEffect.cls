@@ -377,15 +377,15 @@ Private Sub PerformTick()
         Dim tickFx As Integer
         tickFx = EffectOverTime(DotInfo.EotId).TickFX
         If tickFx > 0 Then
-            ' --- Particula 339 (PoisonGas Copia / Hemo) sobre el sprite del envenenado ---
+            ' --- Particula 358 (PoisonGas Copia / Hemo) sobre el sprite del envenenado ---
             ' Hardcoded por ahora. Backlog: TickFX desde .dat como fuente de verdad para todos los EOTs.
             If IsVisible(UserList(DotInfo.TargetRef.ArrayIndex)) Then
                 Call SendData(SendTarget.ToPCAliveArea, DotInfo.TargetRef.ArrayIndex, _
-                    PrepareMessageParticleFX(UserList(DotInfo.TargetRef.ArrayIndex).Char.charindex, 339, 30, False, , _
+                    PrepareMessageParticleFX(UserList(DotInfo.TargetRef.ArrayIndex).Char.charindex, 358, 30, False, , _
                         UserList(DotInfo.TargetRef.ArrayIndex).pos.x, UserList(DotInfo.TargetRef.ArrayIndex).pos.y))
             Else
                 Call SendData(SendTarget.ToIndex, DotInfo.TargetRef.ArrayIndex, _
-                    PrepareMessageParticleFX(UserList(DotInfo.TargetRef.ArrayIndex).Char.charindex, 339, 30, False, , _
+                    PrepareMessageParticleFX(UserList(DotInfo.TargetRef.ArrayIndex).Char.charindex, 358, 30, False, , _
                         UserList(DotInfo.TargetRef.ArrayIndex).pos.x, UserList(DotInfo.TargetRef.ArrayIndex).pos.y))
             End If
         End If
@@ -400,7 +400,7 @@ Private Sub PerformTick()
         tickFxNpc = EffectOverTime(DotInfo.EotId).TickFX
         If tickFxNpc > 0 Then
             Call SendData(SendTarget.ToNPCAliveArea, DotInfo.TargetRef.ArrayIndex, _
-                PrepareMessageParticleFX(NpcList(DotInfo.TargetRef.ArrayIndex).Char.charindex, 339, 30, False, , _
+                PrepareMessageParticleFX(NpcList(DotInfo.TargetRef.ArrayIndex).Char.charindex, 358, 30, False, , _
                     NpcList(DotInfo.TargetRef.ArrayIndex).pos.x, NpcList(DotInfo.TargetRef.ArrayIndex).pos.y))
         End If
         If EffectsOverTime.DotSourceCanCredit(Source, NpcList(DotInfo.TargetRef.ArrayIndex).pos.Map) Then
